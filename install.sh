@@ -19,8 +19,6 @@ while (($#)); do
 done
 [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || { echo "Invalid revision" >&2; exit 2; }
 [[ $(uname -s) == Linux ]] || { echo "This installer requires Linux." >&2; exit 1; }
-for cmd in curl python3 flock; do command -v "$cmd" >/dev/null || { echo "Install $cmd first." >&2; exit 1; }; done
-python3 -c 'import sys,venv; sys.exit(sys.version_info < (3,10))' || { echo "Install Python 3.10+ with venv support." >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 if ! $standalone; then
@@ -35,6 +33,16 @@ if ! $standalone; then
     sudo bash "$work/install.sh" --ref "$ref"
     exit $?
   fi
+fi
+has_runtime() {
+  command -v flock >/dev/null && python3 -c 'import sys, venv, ensurepip; sys.exit(sys.version_info < (3,10))' >/dev/null 2>&1
+}
+if ! has_runtime; then
+  if ! $standalone && command -v apt-get >/dev/null; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv util-linux
+  fi
+  has_runtime || { echo "Install Python 3.10+ with venv and flock, then retry." >&2; exit 1; }
 fi
 umask 022
 mkdir -p -- "$prefix/releases"

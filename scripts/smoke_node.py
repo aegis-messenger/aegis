@@ -1,5 +1,6 @@
 """Start the packaged node with temporary data and check a mined block."""
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -26,7 +27,14 @@ def main():
                     raise RuntimeError("Unexpected ledger from packaged node")
                 print("Verified archive node and mined block")
             finally:
-                process.terminate()
+                # PyInstaller one-file builds supervise a separate application process.
+                if os.name == "nt" and process.poll() is None:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                        check=True, stdout=subprocess.DEVNULL,
+                    )
+                elif process.poll() is None:
+                    process.terminate()
                 try:
                     process.wait(timeout=10)
                 except subprocess.TimeoutExpired:
