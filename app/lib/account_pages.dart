@@ -270,7 +270,7 @@ class _WalletState extends State<WalletPage> {
             (
               Icons.memory,
               'Mining',
-              'The miner earns 10,000 test coins per accepted proof-of-work block, plus publication fees.',
+              'The miner earns 10,000 test coins per accepted proof-of-work block.',
             ),
             (
               Icons.storage,
@@ -280,7 +280,7 @@ class _WalletState extends State<WalletPage> {
             (
               Icons.download,
               'Serving media',
-              'After verifying the file, the downloader pays the serving nodes 1 coin per chunk. Payments are grouped by node.',
+              'Sending and downloading messages and media is free for all accounts.',
             ),
           ])
             ListTile(

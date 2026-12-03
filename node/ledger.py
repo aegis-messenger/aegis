@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 NET = "aegis-lab-1"
 GENESIS = hashlib.sha256(NET.encode()).hexdigest()
+FREE_PUBLICATION_VERSION = 2
 REWARD = 10000
 MAX_BYTES = 192 * 1024
 HEX = re.compile(r"[a-f0-9]{64}\Z")
@@ -61,6 +62,7 @@ def profile_fields(data):
 
 class State:
     def __init__(self):
+        self.version = 1
         self.balances = Counter()
         self.seen = set()
         self.blocks = []
@@ -82,7 +84,7 @@ class State:
             return None
         return epoch, self.blocks[start + epoch*storage.PERIOD - 1]
 
-    def effects(self, tx, miner):
+    def effects(self, tx, miner, version=FREE_PUBLICATION_VERSION):
         require(bool(HEX.fullmatch(miner)), "invalid miner")
         delta = Counter({miner: REWARD})
         if tx == EMPTY:
@@ -100,13 +102,13 @@ class State:
         if kind == "put":
             payload = base64.b64decode(data, validate=True)
             require(0 < len(payload) <= MAX_BYTES, "invalid payload size")
-            cost = fee(len(payload))
+            cost = 0 if version == FREE_PUBLICATION_VERSION else fee(len(payload))
             delta[miner] += cost
         elif kind == "profile":
             require(topic == PROFILE_TOPIC, "invalid profile topic")
             handle, _ = profile_fields(data)
             require(not handle or self.handles.get(handle, author) == author, "username already taken")
-            cost = fee(len(base64.b64decode(data)))
+            cost = 0 if version == FREE_PUBLICATION_VERSION else fee(len(base64.b64decode(data)))
             delta[miner] += cost
         elif kind == "pay":
             require(bool(re.fullmatch("[1-9][0-9]{0,14}", data)), "invalid payment")
@@ -132,6 +134,7 @@ class State:
         return delta
 
     def apply(self, tx, delta, header):
+        self.version = header[7] if len(header) == 8 else 1
         self.blocks.append(digest(header))
         self.balances.update(delta)
         if tx != EMPTY:
@@ -162,8 +165,10 @@ def topic_for(tx):
 
 
 def validate_header(header, height, parent):
-    require(isinstance(header, list) and len(header) == 7, "bad header")
-    net, h, prev, root, topic, miner, nonce = header
+    require(isinstance(header, list) and len(header) in (7, 8), "bad header")
+    if len(header) == 8:
+        require(type(header[7]) is int and header[7] == FREE_PUBLICATION_VERSION, "unknown block version")
+    net, h, prev, root, topic, miner, nonce = header[:7]
     require(net == NET and type(h) is int and h == height and prev == parent, "broken ancestry")
     require(bool(HEX.fullmatch(root)) and (topic == "" or bool(HEX.fullmatch(topic))) and bool(HEX.fullmatch(miner)), "invalid header fields")
     require(type(nonce) is int and 0 <= nonce < 2**53 and digest(header).startswith("00"), "invalid work")
@@ -173,7 +178,9 @@ def apply_block(state, block, height, parent):
     header, tx = block
     validate_header(header, height, parent)
     require(digest(tx) == header[3] and topic_for(tx) == header[4], "body mismatch")
-    state.apply(tx, state.effects(tx, header[5]), header)
+    version = header[7] if len(header) == 8 else 1
+    require(version >= state.version, "block version downgrade")
+    state.apply(tx, state.effects(tx, header[5], version), header)
     return digest(header)
 
 
@@ -214,9 +221,9 @@ class Ledger:
             if tx != EMPTY and digest(tx) in self.state.seen:
                 return digest(tx)
             delta = self.state.effects(tx, self.miner)
-            header = [NET, len(self.headers)+1, self.tip, digest(tx), topic_for(tx), self.miner, 0]
+            header = [NET, len(self.headers)+1, self.tip, digest(tx), topic_for(tx), self.miner, 0, FREE_PUBLICATION_VERSION]
             while not digest(header).startswith("00"):
-                header[-1] += 1
+                header[6] += 1
             with self.db:
                 self._insert([header, tx])
             self.headers.append(header)

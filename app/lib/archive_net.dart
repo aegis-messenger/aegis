@@ -117,11 +117,16 @@ class ArchiveNet {
   }
 
   Future<void> refresh() async {
+    var sawLegacyNode = false;
     final replies = await Future.wait(
       candidates.map((peer) async {
         try {
           final info = await request(peer, '/info');
           if (info['network'] != network) return null;
+          if (info['blockVersion'] != 2) {
+            sawLegacyNode = true;
+            return null;
+          }
           final n = info['height'] as int;
           if (n < headers.length || n > 1000000) return null;
           if (n == headers.length &&
@@ -148,7 +153,9 @@ class ArchiveNet {
               if (next.length == n) break;
               final h = raw as Tx;
               final blockId = id(h);
-              if (h.length != 7 ||
+              final legacy = h.length == 7;
+              if ((!legacy && (h.length != 8 || h[7] is! int || h[7] != 2)) ||
+                  (legacy && next.isNotEmpty && next.last.length == 8) ||
                   h[0] != network ||
                   h[1] != next.length + 1 ||
                   h[2] != parent ||
@@ -183,6 +190,11 @@ class ArchiveNet {
     verified = {for (final entry in valid) entry.$1};
     if (valid.isEmpty) {
       primary = null;
+      if (sawLegacyNode) {
+        throw LocalizedIssue(
+          'Update your archive node to enable free publishing',
+        );
+      }
       throw const ArchiveUnavailable();
     }
     primary = valid.first.$1;
@@ -194,11 +206,7 @@ class ArchiveNet {
     if (primary != null && candidates.contains(primary)) primary!,
     ...candidates,
   };
-  Future<Tx> read(
-    String txid, {
-    void Function(String)? onServed,
-    bool profileTopicRead = false,
-  }) async {
+  Future<Tx> read(String txid, {bool profileTopicRead = false}) async {
     final height = heights[txid];
     if (height == null) throw StateError('Record is awaiting confirmation');
     final expected = headers[height - 1];
@@ -215,14 +223,6 @@ class ArchiveNet {
             !await authentic(tx[2], tx.sublist(0, 6), tx[6])) {
           continue;
         }
-        if (onServed != null) {
-          final info = await request(peer, '/info');
-          if (info['network'] != network ||
-              !RegExp(r'^[0-9a-f]{64}$').hasMatch(info['miner'])) {
-            continue;
-          }
-          onServed(info['miner']);
-        }
         return tx;
       } catch (_) {
         continue;
@@ -236,7 +236,7 @@ class ArchiveNet {
 
   Future<void> publish(Tx tx) async {
     Object? last;
-    for (final peer in routes) {
+    for (final peer in routes.where(verified.contains)) {
       try {
         final result = await request(peer, '/submit', tx);
         if (result['id'] == id(tx)) return;

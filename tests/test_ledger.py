@@ -7,7 +7,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from node import storage
-from node.ledger import EMPTY, PROFILE_TOPIC, REWARD, Ledger, digest, fee, signed
+from node.ledger import GENESIS, topic_for, EMPTY, PROFILE_TOPIC, REWARD, Ledger, digest, fee, signed
 
 
 class LedgerChecks(unittest.TestCase):
@@ -82,6 +82,36 @@ class LedgerChecks(unittest.TestCase):
         fork.mine(profile(1,"dima_new"))
         self.chain.adopt(0,[fork.block(i+1) for i in range(len(fork.headers))])
         self.assertEqual(self.chain.state.handles, {"dima_new":self.b})
+
+    def test_legacy_fees_and_free_blocks_replay_together(self):
+        def legacy(height, parent, tx):
+            header = [self.chain.headers[0][0], height, parent, digest(tx), topic_for(tx), self.a, 0]
+            while not digest(header).startswith("00"):
+                header[6] += 1
+            return [header, tx]
+
+        self.chain.mine(EMPTY)
+        pay = signed(self.keys[0], "pay", self.b, "12")
+        old_put = signed(self.keys[1], "put", self.b, base64.b64encode(b"x" * 1400).decode())
+        parent = GENESIS
+        blocks = []
+        for tx in [EMPTY, pay, old_put]:
+            block = legacy(len(blocks) + 1, parent, tx)
+            parent = digest(block[0])
+            blocks.append(block)
+        self.chain.adopt(0, blocks)
+        self.assertEqual(self.chain.state.balances[self.b], 10)
+        profile = base64.b64encode(b'["free_name","Signed name"]').decode()
+        self.chain.mine(signed(self.keys[2], "profile", PROFILE_TOPIC, profile))
+        self.chain.mine(signed(self.keys[2], "put", self.c, old_put[5]))
+        self.assertEqual(self.chain.state.balances[self.c], 0)
+        restored = self.make("chain", self.a)
+        self.assertEqual(restored.state.balances, self.chain.state.balances)
+        self.assertEqual(restored.state.handles["free_name"], self.c)
+        with self.assertRaisesRegex(ValueError, "downgrade"):
+            restored.adopt(5, [legacy(6, restored.tip, EMPTY)])
+        with self.assertRaisesRegex(ValueError, "insufficient"):
+            restored.mine(signed(self.keys[2], "pay", self.b, "1"))
 
     def test_disk_quota_atomic(self):
         ledger=self.make("full",self.a,0)

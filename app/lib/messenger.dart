@@ -11,6 +11,7 @@ import 'account_data.dart';
 import 'sticker_data.dart';
 import 'friend_card.dart';
 import 'archive_net.dart';
+import 'localized_issue.dart';
 import 'node_directory.dart';
 import 'protocol.dart';
 
@@ -281,7 +282,10 @@ class Messenger {
     if (old?.name == profile.name && old?.username == profile.username) return;
     final tx = await account.sign('profile', profileTopic, profile.encode());
     await net.publish(tx);
-    await sync();
+    await net.refresh();
+    await loadProfiles();
+    state['headers'] = net.headers;
+    await save();
     if (!net.heights.containsKey(id(tx))) {
       throw StateError('The node has not confirmed the profile yet');
     }
@@ -431,14 +435,9 @@ class Messenger {
     };
     if ((missing.isEmpty && introduced) ||
         net.primary == null ||
-        pendingCount != 0) {
+        out.any((tx) => tx[1] != 'pay' && !net.heights.containsKey(id(tx)))) {
       return;
     }
-    final balance = await net.request(
-      net.primary!,
-      '/balance/${account.address}',
-    );
-    if (balance is! int || balance < 1) return;
     if (missing.isNotEmpty) {
       await updatePreferences(missing);
     } else {
@@ -913,7 +912,7 @@ class Messenger {
     provisional = found.values.toList();
   }
 
-  Future<void> sync() async {
+  Future<void> sync({String? reportTransfer}) async {
     final old = List<Tx>.of(net.headers);
     await net.refresh();
     if (old.isNotEmpty && id(old.last) != id(net.headers[old.length - 1])) {
@@ -945,8 +944,16 @@ class Messenger {
         await net.publish(tx);
         changed = true;
       } catch (e) {
-        publishError = e;
-        break;
+        final cause = e is LocalizedIssue ? e.cause : null;
+        if (tx[1] == 'pay' &&
+            id(tx) != reportTransfer &&
+            cause is StateError &&
+            cause.message == 'insufficient test coins') {
+          // A queued wallet debit must not hold up free account or chat records.
+          continue;
+        }
+        publishError ??= e;
+        if (tx[1] != 'pay') break;
       }
     }
     if (changed) await net.refresh();
@@ -1001,14 +1008,8 @@ class Messenger {
     if (chunks.length > (maxMedia / chunkSize).ceil()) {
       throw const FormatException('Too many chunks');
     }
-    final payments = <String, int>{};
     for (var i = 0; i < chunks.length; i++) {
-      final result = await net.read(
-        chunks[i],
-        onServed: (operator) {
-          payments.update(operator, (v) => v + 1, ifAbsent: () => 1);
-        },
-      );
+      final result = await net.read(chunks[i]);
       if (result[2] != e['from']) {
         throw const FormatException('Attachment author does not match');
       }
@@ -1021,11 +1022,6 @@ class Messenger {
     if (bytes.length != e['size'] || hash(bytes) != e['digest']) {
       throw const FormatException('Attachment is damaged');
     }
-    final txs = <Tx>[];
-    for (final item in payments.entries) {
-      txs.add(await account.sign('pay', item.key, item.value.toString()));
-    }
-    await enqueue(txs);
     return bytes;
   }
 }

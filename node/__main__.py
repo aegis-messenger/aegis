@@ -11,7 +11,7 @@ from urllib.request import urlopen
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .ledger import EMPTY, GENESIS, HEX, LOCK, Ledger, digest, encode, require, signed, validate_header
+from .ledger import FREE_PUBLICATION_VERSION, EMPTY, GENESIS, HEX, LOCK, Ledger, digest, encode, require, signed, validate_header
 
 LIMIT = 300_000
 PAGE = 128
@@ -110,7 +110,7 @@ class API(BaseHTTPRequestHandler):
         try:
             with LOCK:
                 if route == ["info"]:
-                    result = {"network": "aegis-lab-1", "height": len(chain.headers), "miner": chain.miner, "tip": chain.tip}
+                    result = {"network": "aegis-lab-1", "blockVersion": FREE_PUBLICATION_VERSION, "height": len(chain.headers), "miner": chain.miner, "tip": chain.tip}
                 elif len(route) == 2 and route[0] == "headers":
                     start = int(route[1])
                     require(start >= 1, "invalid height")

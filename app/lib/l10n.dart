@@ -28,6 +28,8 @@ extension AegisTranslations on BuildContext {
 }
 
 const _russian = <String, String>{
+  'Update your archive node to enable free publishing':
+      'Обновите архивный узел для бесплатной публикации',
   'Check the node address and SOCKS port': 'Проверьте адрес узла и порт SOCKS',
   'Save bridge changes before testing':
       'Сохраните изменения моста перед проверкой',
@@ -62,11 +64,12 @@ const _russian = <String, String>{
   "Refresh": "Обновить",
   "How to earn test coins": "Как получить тестовые монеты",
   "Mining": "Майнинг",
-  "The miner earns 10,000 test coins per accepted proof-of-work block, plus publication fees.": "За принятый блок с доказательством работы майнер получает 10 000 тестовых монет и комиссии за публикацию.",
+  "The miner earns 10,000 test coins per accepted proof-of-work block.": "За принятый блок с доказательством работы майнер получает 10 000 тестовых монет.",
   "Archive storage": "Хранение архива",
   "Register a replica for 1 coin. Each accepted storage proof earns 1 coin per started KiB of the original record.": "Регистрация копии стоит 1 монету. За каждое принятое доказательство хранения узел получает 1 монету за каждый начатый КиБ исходной записи.",
   "Serving media": "Раздача медиа",
-  "After verifying the file, the downloader pays the serving nodes 1 coin per chunk. Payments are grouped by node.": "После проверки файла получатель платит узлам по 1 монете за выданную часть. Части от одного узла оплачиваются одним переводом.",
+  "Sending and downloading messages and media is free for all accounts.":
+      "Отправка и загрузка сообщений и медиа бесплатны для всех аккаунтов.",
   "Balance, transfers and earning test coins":
       "Баланс, переводы и заработок тестовых монет",
   "Manual nodes": "Мои узлы",
@@ -233,15 +236,15 @@ const _russian = <String, String>{
   'Name': 'Имя',
   'Username': 'Юзернейм',
   'Optional': 'Можно оставить пустым',
-  'Your name and username are public. Previous versions stay in the blockchain. Publishing costs 1 test coin.': 'Имя и юзернейм увидят все. Предыдущие версии останутся в блоках. Публикация стоит 1 тестовую монету.',
+  'Your name and username are public. Previous versions stay in the blockchain. Publishing is free.': 'Имя и юзернейм увидят все. Предыдущие версии останутся в блоках. Публикация бесплатна.',
   'Publish': 'Опубликовать',
   'My profile': 'Мой профиль',
   'Node disconnected': 'Узел не подключён',
   'Node connected': 'Узел подключён',
   'Settings backup': 'Архив настроек',
   'Awaiting confirmation': 'Ожидает подтверждения',
-  'The first backup requires a connection and test coins':
-      'Первая запись ожидает связи и тестовых монет',
+  'The first backup requires a connection':
+      'Первая запись ожидает подключения к узлу',
   'Block contact': 'Заблокировать контакт',
   'Licenses': 'Лицензии',
   'Name and @username': 'Имя и @юзернейм',
@@ -272,7 +275,7 @@ const _russian = <String, String>{
   'Waiting for a block': 'Ожидает блока',
   'Block {n}': 'Блок {n}',
   'Confirmed in block {n}': 'Подтверждён в блоке {n}',
-  '{size} KB · {fee} coins': '{size} КБ · {fee} мон.',
+  '{size} KB · Free download': '{size} КБ · Бесплатная загрузка',
   'Queued: {n}': 'В очереди: {n}',
   '{members} members · Backed up to block {height}':
       '{members} уч. · Архив до блока {height}',

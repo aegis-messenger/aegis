@@ -738,8 +738,9 @@ class _Shell extends State<Shell> {
         if (!RegExp(r'^[1-9][0-9]{0,14}$').hasMatch(amount)) {
           throw const FormatException('Enter a positive whole number');
         }
-        await m.enqueue([await m.account.sign('pay', who, amount)]);
-        await m.sync();
+        final transfer = await m.account.sign('pay', who, amount);
+        await m.enqueue([transfer]);
+        await m.sync(reportTransfer: id(transfer));
       case 'nodes':
         await networkSettings();
       case 'licenses':

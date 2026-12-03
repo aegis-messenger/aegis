@@ -65,18 +65,16 @@ Future<void> main() async {
     final alice = await device(newPhrase(), 'alice');
     final bobWords = newPhrase();
     final bob = await device(bobWords, 'bob');
-    final (first, url) = await node('first', [
-      '--mine',
-      '1',
-      '--fund',
-      alice.account.address,
-    ]);
+    final (first, url) = await node('first', []);
     final (_, mirror) = await node('mirror', ['--peer', url]);
     alice.net.peers = [url];
     bob.net.peers = [url];
-    await alice.enqueue([
-      await alice.account.sign('pay', bob.account.address, '1000'),
-    ]);
+    Future<int> balanceOf(Messenger m, String peer) async =>
+        await m.net.request(peer, '/balance/${m.account.address}') as int;
+    check(
+      await balanceOf(alice, url) == 0 && await balanceOf(bob, url) == 0,
+      'expected unfunded chat participants',
+    );
     await alice.sync();
     final qr = friendCode(await bob.invite());
     check(
@@ -152,14 +150,11 @@ Future<void> main() async {
     await alice.sync();
     final disk = File('${dir.path}/first/chain.sqlite');
     final beforeDisk = await disk.length();
-    final beforeVideo = alice.out.length;
+    final beforeVideo = await balanceOf(alice, url);
     await alice.send(alice.groups[chat]!, 'circle', 'clip.mp4', bytes: bytes);
-    final videoTxs = alice.out.skip(beforeVideo).toList();
-    final publication = videoTxs.fold<int>(
-      0,
-      (sum, tx) => sum + (base64Decode(tx[5]).length / 1024).ceil(),
-    );
     await alice.sync();
+    final publication = beforeVideo - await balanceOf(alice, url);
+    check(publication == 0, 'media publication charged');
     final diskDelta = await disk.length() - beforeDisk;
     await alice.send(
       alice.groups[chat]!,
@@ -225,6 +220,7 @@ Future<void> main() async {
       'fresh device recovery',
     );
     final video = history.singleWhere((r) => r['type'] == 'circle');
+    final beforeRead = await balanceOf(restored, mirror);
     final mediaTimer = Stopwatch()..start();
     final recovered = await restored.media(video);
     mediaTimer.stop();
@@ -247,21 +243,13 @@ Future<void> main() async {
       refused = true;
     }
     check(refused, 'altered block accepted');
-    final replay = restored.out.last;
-    await restored.sync();
-    final balance = await restored.net.request(
-      mirror,
-      '/balance/${restored.account.address}',
-    );
-    await restored.net.publish(replay);
     check(
-      balance ==
-          await restored.net.request(
-            mirror,
-            '/balance/${restored.account.address}',
-          ),
-      'duplicate payment',
+      restored.out.every((tx) => tx[1] != 'pay'),
+      'download enqueued a payment',
     );
+    await restored.sync();
+    final retrieval = beforeRead - await balanceOf(restored, mirror);
+    check(beforeRead == 0 && retrieval == 0, 'media download charged');
     await File('${dir.path}/restored.mp4').writeAsBytes(recovered);
     final decode = await Process.run('ffmpeg', [
       '-v',
@@ -342,11 +330,14 @@ Future<void> main() async {
       id(await routed.read(video['tx'])) == video['tx'],
       'SOCKS route did not recover archive',
     );
+    await reopened.publishProfile('Первое имя', 'initial_name');
     await reopened.publishProfile('Дмитрий', '@AeGiS_Test');
     await alice.sync();
     check(
       alice.profiles[reopened.account.address]?.name == 'Дмитрий' &&
-          alice.addressFor('@AEGIS_TEST') == reopened.account.address,
+          alice.addressFor('@AEGIS_TEST') == reopened.account.address &&
+          alice.addressFor('initial_name') == null &&
+          await balanceOf(reopened, mirror) == 0,
       'public profile lookup',
     );
     bool taken = false;
@@ -433,6 +424,25 @@ Future<void> main() async {
           reopened.state['blocked'].contains(privateAddress),
       'cross-device preference edit',
     );
+    // Older installs can have an unfunded retrieval debit ahead of a message.
+    final pendingDebit = await alice.account.sign(
+      'pay',
+      bob.account.address,
+      '1',
+    );
+    await alice.enqueue([pendingDebit]);
+    await alice.send(
+      alice.groups[chat]!,
+      'text',
+      'Free with a pending transfer',
+    );
+    await alice.sync();
+    await reopened.sync();
+    check(
+      reopened.history(chat).last['body'] == 'Free with a pending transfer' &&
+          !alice.net.heights.containsKey(id(pendingDebit)),
+      'pending wallet debit blocked free chat',
+    );
     final (_, fork) = await node('fork', [
       '--mine',
       (reopened.net.headers.length + 2).toString(),
@@ -462,17 +472,12 @@ Future<void> main() async {
       'orphaned identity or preference',
     );
     final chunks = List<String>.from(video['chunks']);
-    int cost = 0;
-    for (final tx in alice.out.where((t) => chunks.contains(id(t)))) {
-      cost += (base64Decode(tx[5]).length / 1024).ceil();
-    }
     stdout.writeln(
       jsonEncode({
-        'verified': 'offline MLS, archive failover, seed recovery, media decode, corrupt block rejection, settlement replay, device add/revoke, outbox restart, unconfirmed relay, QR friendship, stickers, SOCKS routing, public username ownership, numbered phrase recovery, archived language, recovered appearance and discovery preferences, signed device sessions, encrypted account settings recovery, client reorg',
+        'verified': 'offline MLS, archive failover, seed recovery, media decode, corrupt block rejection, zero-balance profile and messaging, device add/revoke, outbox restart, unconfirmed relay, QR friendship, stickers, SOCKS routing, public username ownership, numbered phrase recovery, archived language, recovered appearance and discovery preferences, signed device sessions, encrypted account settings recovery, client reorg',
         'videoBytes': bytes.length,
         'chunks': chunks.length,
-        'chunkPublicationFee': cost,
-        'retrievalFee': chunks.length,
+        'retrievalFee': retrieval,
         'totalVideoPublicationFee': publication,
         'archiveGrowthForVideoBytes': diskDelta,
         'projectedDailyArchiveGrowthAt10000VideosBytes': diskDelta * 10000,

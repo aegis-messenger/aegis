@@ -100,7 +100,7 @@ class _EditProfilePage extends State<EditProfilePage> {
           const SizedBox(height: 12),
           Text(
             context.tr(
-              'Your name and username are public. Previous versions stay in the blockchain. Publishing costs 1 test coin.',
+              'Your name and username are public. Previous versions stay in the blockchain. Publishing is free.',
             ),
           ),
           if (error != null)
@@ -219,9 +219,7 @@ class AccountSection extends StatelessWidget {
                   ? context.tr('Awaiting confirmation')
                   : last != null
                   ? context.tr('Confirmed in block {n}', {'n': last['height']})
-                  : context.tr(
-                      'The first backup requires a connection and test coins',
-                    ),
+                  : context.tr('The first backup requires a connection'),
             ),
           ),
           tile(Icons.block, context.tr('Block contact'), 'block'),

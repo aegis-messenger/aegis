@@ -2,7 +2,7 @@
 
 English · [Русский](README.ru.md)
 
-Aegis is a prototype messenger on a proof-of-work test network. Independent nodes store encrypted messages and media chunks directly in blocks. The client downloads headers, checks inclusion and signatures, and retrieves media on demand. Publication and retrieval use test coins.
+Aegis is a prototype messenger on a proof-of-work test network. Independent nodes store encrypted messages and media chunks directly in blocks. The client downloads headers, checks inclusion and signatures, and retrieves media on demand. Profiles, messages and media are free to publish and retrieve at zero balance. Upgrade the node and client together. Version 2 blocks preserve historical balances and use the existing archive and recovery words.
 
 ## Install the Linux node
 
@@ -33,7 +33,7 @@ To add a friend, open **Contacts → My QR code**. Show it to one person, save t
 
 The **Stickers** button opens a panel beside the composer. Choose one of six Miso stickers or use **From file** to preview and send a PNG or WebP. Custom stickers become static PNGs of up to 160 pixels and 14 KiB. Their encrypted image data is included in the chat archive. Your sent custom stickers become available under **My stickers**.
 
-Open **Profile → Name and @username** to publish a name. Display names can repeat. Optional usernames contain 3–32 letters, digits or underscores and start with a letter. Search ignores case. Publishing costs a test coin. Old names and their wallet addresses stay public in block history. Changing or releasing a username frees it for another account.
+Open **Profile → Name and @username** to publish a name. Display names can repeat. Optional usernames contain 3–32 letters, digits or underscores and start with a letter. Search ignores case. Publishing and renaming are free. Old names and their wallet addresses stay public in block history. Changing or releasing a username frees it for another account.
 
 Theme, language, blocked accounts, node addresses, SOCKS port, Tor bridge and folders are encrypted for recovery. Offline changes are queued. Check **Settings → Settings backup** for confirmation. Use **Recovery node** to temporarily reach the archive when the normal route is unavailable.
 
@@ -43,9 +43,9 @@ Open **Settings → Appearance** to change the theme, accent, message text size,
 
 **Settings → Nodes and Tor** shows your manual addresses, discovered nodes and the selected node. The active client downloads the public directory at startup and every 15 minutes using the configured connection. It keeps the last successful list on connection errors. You can refresh manually or turn discovery off. Until an operator submits a public endpoint, enter a reachable node yourself. [Aegis node directory](https://github.com/dr-lexus-dr/aegis-nodes)
 
-**Settings → Sessions** shows the local device and devices that signed confirmed records for your account, with the most recent block per device. A fresh device appears on other clients after a funded archive write and sync. The list records past activity and does not report online presence.
+**Settings → Sessions** shows the local device and devices that signed confirmed records for your account, with the most recent block per device. A fresh device appears on other clients after a confirmed archive write and sync. The list records past activity and does not report online presence.
 
-**Profile → Wallet** shows your test balance, address, transfer action and earning rules. Mining an accepted block earns 10,000 coins plus publication fees. Registering a replica costs one coin. A valid storage proof earns one coin per started KiB of the original record. The client pays each serving node one coin per verified media chunk after checking the whole file.
+**Profile → Wallet** shows your test balance, address, transfer action and earning rules. Mining an accepted block earns 10,000 coins. Registering a replica costs one coin. A valid storage proof earns one coin per started KiB of the original record. Downloading and verifying media is free.
 
 ## Start a local network
 
@@ -68,7 +68,7 @@ Start a second archive in another terminal:
 
 For a physical phone on the same LAN, bind the node with `--listen` using the PC’s LAN address. Enter that address and port in **Settings → Nodes and Tor**. The Android emulator reaches the host through `10.0.2.2`. Set the SOCKS port to 0 for direct connections. A new desktop account can also use `AEGIS_NODE_URL`. Node status is available at `/info`.
 
-Use **Profile → Wallet → Copy address** on the receiving device, then fund it from the test miner:
+To test a wallet transfer, copy the receiving address under **Profile → Wallet** and run:
 
 ```sh
 .aegis-venv/bin/python -m node.fund --data .aegis-a --amount 5000 RECIPIENT_ADDRESS
@@ -80,7 +80,7 @@ A nonzero SOCKS5 port routes requests through the configured proxy. On mobile, c
 
 Mobile clients can record video notes. Desktop clients attach existing files. The file limit is 16 MiB. Opening media downloads and verifies its encrypted chunks, then makes a decrypted copy available to a player on the device. Confirmed history is recoverable while independent archives still serve it.
 
-Each block holds one transaction, requires eight leading zero bits in its SHA-256 hash and rewards its miner with 10,000 test units. Nodes adopt a validated branch with more accumulated work. Publication costs one unit per started KiB of payload. Start an archive with `--store` and an initial balance to register a replica. Use `--mine-seconds 10` to mine between messages. Each node needs its own data directory and one process per directory. The prototype tests rewards for archival commitments and periodic challenges. Retrieval payments come from the reader’s balance and settle in batches. The public block synchronisation API also allows unpaid downloads. Coin issuance and benchmark figures do not establish the value or durability of the test network.
+Each block holds one transaction, requires eight leading zero bits in its SHA-256 hash and rewards its miner with 10,000 test units. Nodes adopt a validated branch with more accumulated work. Blocks with the version 2 header include profile and archive records at zero cost. Seven-field historical headers retain their original fees when replayed. Start an archive with `--store` and an initial balance to register a replica. Use `--mine-seconds 10` to mine between messages. Each node needs its own data directory and one process per directory. The prototype tests rewards for archival commitments and periodic challenges. Opening media does not create wallet transfers. Coin issuance and benchmark figures do not establish the value or durability of the test network.
 
 ## Build and verify
 
@@ -96,4 +96,4 @@ flutter build linux
 flutter build apk --target-platform android-arm64
 ```
 
-The network test runs two archive processes and exercises MLS messaging, phrase recovery, media verification, fee settlement, membership changes and chain rollback. Public metadata includes transaction timing, size and wallet addresses. The recovery phrase controls separate archive and wallet keys. Copies of published ciphertext remain in other archives. The consensus, rewards and recovery protocol have not undergone an independent security audit.
+The network test runs two archive processes and exercises MLS messaging, phrase recovery, media verification, zero-balance profile updates and media delivery, membership changes and chain rollback. Public metadata includes transaction timing, size and wallet addresses. The recovery phrase controls separate archive and wallet keys. Copies of published ciphertext remain in other archives. The consensus, rewards and recovery protocol have not undergone an independent security audit.

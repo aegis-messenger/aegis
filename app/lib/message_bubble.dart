@@ -212,9 +212,8 @@ class _Media extends StatelessWidget {
             ],
           ),
         Text(
-          context.tr('{size} KB · {fee} coins', {
+          context.tr('{size} KB · Free download', {
             'size': (event['size'] / 1024).ceil(),
-            'fee': event['chunks'].length,
           }),
           style: Theme.of(context).textTheme.labelSmall
               ?.copyWith(color: foreground),
