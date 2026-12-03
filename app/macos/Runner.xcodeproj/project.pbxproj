@@ -393,7 +393,7 @@
 			path = Runner;
 			sourceTree = "<group>";
 		};
-		AE6150000000000000000001 /* InfoPlist.strings */ = {isa = PBXVariantGroup; children = (AE6150000000000000000003 /* en */, AE6150000000000000000004 /* ru */); name = InfoPlist.strings; sourceTree = "<group>"; };
+		AE6150000000000000000001 /* InfoPlist.strings */ = {isa = PBXVariantGroup; children = (AE6150000000000000000003 /* en */, AE6150000000000000000004 /* ru */); name = InfoPlist.strings; path = Runner; sourceTree = "<group>"; };
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
