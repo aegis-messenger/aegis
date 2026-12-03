@@ -25,8 +25,8 @@ jobs:
           - {name: Linux, os: ubuntu-24.04, target: linux}
           - {name: Android, os: ubuntu-24.04, target: apk, args: '--target-platform android-arm64,android-x64 --split-per-abi'}
           - {name: Windows, os: windows-2022, target: windows}
-          - {name: macOS, os: macos-15, target: macos}
-          - {name: iOS, os: macos-15, target: ios, args: '--no-codesign'}
+          - {name: macOS, os: macos-26, target: macos}
+          - {name: iOS, os: macos-26, target: ios, args: '--no-codesign'}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -39,6 +39,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Configure Maven Central mirror on the Android runner
+        if: matrix.target == 'apk'
+        run: install -Dm644 packaging/ci/maven-central.gradle "$HOME/.gradle/init.d/maven-central.gradle"
       - if: matrix.target == 'linux'
         run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev ffmpeg
       - if: matrix.target == 'linux'
@@ -84,7 +87,7 @@ jobs:
         include:
           - {name: linux-x64, os: ubuntu-24.04}
           - {name: windows-x64, os: windows-2022}
-          - {name: macos-arm64, os: macos-15}
+          - {name: macos-arm64, os: macos-26}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
