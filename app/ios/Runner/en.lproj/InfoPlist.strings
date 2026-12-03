@@ -1,0 +1,4 @@
+"NSMicrophoneUsageDescription" = "Record a voice message when you choose the microphone.";
+"NSCameraUsageDescription" = "Take video notes and scan friend QR codes.";
+"NSPhotoLibraryUsageDescription" = "Choose an image or video to send.";
+"NSLocalNetworkUsageDescription" = "Connect to the Aegis nodes you select on your local network.";

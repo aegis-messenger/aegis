@@ -1,0 +1,114 @@
+name: Build Aegis clients and nodes
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aegis-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    name: Client · ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Linux, os: ubuntu-24.04, target: linux}
+          - {name: Android, os: ubuntu-24.04, target: apk, args: '--target-platform android-arm64,android-x64 --split-per-abi'}
+          - {name: Windows, os: windows-2022, target: windows}
+          - {name: macOS, os: macos-15, target: macos}
+          - {name: iOS, os: macos-15, target: ios, args: '--no-codesign'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - if: matrix.target == 'apk'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev ffmpeg
+      - if: matrix.target == 'linux'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: app
+        run: flutter pub get --enforce-lockfile
+      - if: matrix.target == 'linux'
+        run: |
+          python -m pip install -r requirements.txt
+          cd app
+          flutter analyze --no-pub
+          flutter test --no-pub
+          dart run tool/check_network.dart
+      - working-directory: app
+        run: flutter build ${{ matrix.target }} --release --no-pub ${{ matrix.args }}
+      - name: Package native bundle
+        shell: bash
+        run: |
+          set -eu
+          mkdir artifacts
+          case "${{ matrix.target }}" in
+            linux) tar -czf artifacts/aegis-linux-x64.tar.gz -C app/build/linux/x64/release/bundle . ;;
+            apk) cp app/build/app/outputs/flutter-apk/*-release.apk artifacts/ ;;
+            ios) ditto -c -k --keepParent app/build/ios/iphoneos/Runner.app artifacts/aegis-ios-unsigned.zip ;;
+            macos) ditto -c -k --keepParent app/build/macos/Build/Products/Release/*.app artifacts/aegis-macos.zip ;;
+            windows) 7z a -tzip artifacts/aegis-windows-x64.zip ./app/build/windows/x64/runner/Release/* ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-${{ matrix.name }}
+          path: artifacts/*
+          if-no-files-found: error
+
+  node:
+    name: Node · ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-x64, os: ubuntu-24.04}
+          - {name: windows-x64, os: windows-2022}
+          - {name: macos-arm64, os: macos-15}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install . pyinstaller
+      - run: python -m unittest discover -s tests -v
+      - name: Build standalone executable
+        run: python -m PyInstaller --clean --noconfirm --onefile --name aegis-node packaging/node_entry.py
+      - name: Start executable and check its ledger
+        run: python scripts/smoke_node.py dist/aegis-node${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Package node
+        shell: bash
+        run: |
+          mkdir artifacts
+          if [[ "${{ runner.os }}" == Windows ]]; then
+            7z a -tzip artifacts/aegis-node-windows-x64.zip ./dist/aegis-node.exe
+          else
+            tar -czf artifacts/aegis-node-${{ matrix.name }}.tar.gz -C dist aegis-node
+          fi
+      - if: runner.os == 'Linux'
+        run: python -m pip wheel . --no-deps -w artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-${{ matrix.name }}
+          path: artifacts/*
+          if-no-files-found: error

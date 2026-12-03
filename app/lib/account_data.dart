@@ -1,0 +1,108 @@
+import 'dart:convert';
+
+import 'protocol.dart';
+
+final profileTopic = id(['profiles', network]);
+final _handle = RegExp(r'^[a-z][a-z0-9_]{2,31}$');
+final _address = RegExp(r'^[a-f0-9]{64}$');
+final _invalidName = RegExp(r'[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]');
+
+class PublicProfile {
+  final String username, name;
+  const PublicProfile(this.username, this.name);
+  factory PublicProfile.create(String username, String name) {
+    final handle = username
+        .trim()
+        .replaceFirst(RegExp(r'^@'), '')
+        .toLowerCase();
+    final display = name.trim();
+    if (handle.isNotEmpty && !_handle.hasMatch(handle)) {
+      throw const FormatException(
+        'Use 3–32 letters (a–z), digits or underscores. Start with a letter.',
+      );
+    }
+    if (display.isEmpty ||
+        display.runes.length > 80 ||
+        _invalidName.hasMatch(display)) {
+      throw const FormatException(
+        'Enter a name of 1–80 characters without control characters.',
+      );
+    }
+    return PublicProfile(handle, display);
+  }
+  String encode() => base64Encode(utf8.encode(jsonEncode([username, name])));
+  factory PublicProfile.decode(String data) {
+    if (data.length > 2048) {
+      throw const FormatException('Profile is too large');
+    }
+    final pair = jsonDecode(utf8.decode(base64Decode(data)));
+    if (pair is! List ||
+        pair.length != 2 ||
+        pair[0] is! String ||
+        pair[1] is! String) {
+      throw const FormatException('Invalid profile record');
+    }
+    final profile = PublicProfile.create(pair[0], pair[1]);
+    if (pair[0] != profile.username || pair[1] != profile.name) {
+      throw const FormatException('Invalid profile record');
+    }
+    return profile;
+  }
+  String get label => username.isEmpty ? name : '$name · @$username';
+}
+
+bool validRoute(dynamic value) {
+  if (value is! Map || value.length != 3) return false;
+  final peers = value['peers'], port = value['tor'], bridge = value['bridge'];
+  if (peers is! List ||
+      peers.isEmpty ||
+      peers.length > 12 ||
+      port is! int ||
+      port < 0 ||
+      port > 65535 ||
+      bridge is! String ||
+      bridge.length > 1500 ||
+      bridge.contains(RegExp(r'[\r\n\x00]'))) {
+    return false;
+  }
+  if (bridge.isNotEmpty &&
+      (port == 0 ||
+          !RegExp(r'^(obfs4|webtunnel)\s+\S+\s+\S+').hasMatch(bridge))) {
+    return false;
+  }
+  return peers.every((s) {
+    if (s is! String || s.length > 2048) return false;
+    final u = Uri.tryParse(s);
+    return u != null &&
+        ['http', 'https'].contains(u.scheme) &&
+        u.host.isNotEmpty &&
+        u.userInfo.isEmpty;
+  });
+}
+
+const customizationDefaults = <String, dynamic>{
+  'accent': 'Olive',
+  'messageSize': 16,
+  'compact': false,
+  'motion': true,
+  'directoryEnabled': true,
+};
+
+bool validPreferences(dynamic patch) {
+  if (patch is! Map || patch.isEmpty) return false;
+  return patch.entries.every(
+    (e) => switch (e.key) {
+      'accent' => ['Olive', 'Ocean', 'Violet', 'Rose'].contains(e.value),
+      'messageSize' => [14, 16, 18, 20].contains(e.value) && e.value is int,
+      'compact' || 'motion' || 'directoryEnabled' => e.value is bool,
+      'language' => ['en', 'ru'].contains(e.value),
+      'theme' => ['system', 'light', 'dark'].contains(e.value),
+      'route' => validRoute(e.value),
+      'blocked' =>
+        e.value is List &&
+            (e.value as List).every((a) => a is String && _address.hasMatch(a)),
+      'block' => e.value is String && _address.hasMatch(e.value),
+      _ => false,
+    },
+  );
+}

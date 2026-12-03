@@ -1,2 +1,99 @@
-# aegis
-Aegis testnet messenger, cross-platform clients and archive node.
+# Aegis 0.1.0
+
+English · [Русский](README.ru.md)
+
+Aegis is a prototype messenger on a proof-of-work test network. Independent nodes store encrypted messages and media chunks directly in blocks. The client downloads headers, checks inclusion and signatures, and retrieves media on demand. Publication and retrieval use test coins.
+
+## Install the Linux node
+
+Run this command on a Linux host with Bash, curl, flock, Python 3.10+ with venv and systemd. The installer uses sudo for system installation.
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/dr-lexus-dr/aegis/main/install.sh)
+```
+
+The service starts on `127.0.0.1:8787`. Check it with `curl -fsS http://127.0.0.1:8787/info` or `systemctl status aegis-node`. Edit `/etc/default/aegis-node` to configure the listen address, port and peers, then run `sudo systemctl restart aegis-node`. Rerunning the installer retains the ledger and miner key in `/var/lib/aegis-node` and preserves your configuration. To install without a service, append `--standalone "$HOME/aegis-node"`. Use `--ref COMMIT` to install a specific source revision.
+
+GitHub Actions builds Android APKs, Linux and Windows bundles, a macOS app and an unsigned iOS device app. Apple device distribution requires your own signing credentials. Separate jobs start and check standalone node executables for Linux, Windows and macOS. The Linux job also builds a Python wheel. Open a successful run and download the corresponding artifact. [GitHub Actions](https://github.com/dr-lexus-dr/aegis/actions/workflows/clients.yml)
+
+## Create or restore an account
+
+Aegis opens in English. Use the globe on the welcome screen or **Settings → Language** to switch between English and Russian. Language is also saved in the account’s encrypted settings backup.
+
+1. Choose **Create account**. Aegis generates 24 random recovery words on your device. Read words 1–12 down the left column and 13–24 down the right. The words are always in English.
+2. Write them down or select **Save phrase file** and choose where to save `aegis-recovery.txt`. The text file contains the words in plaintext. Anyone with a copy can read your archived chats and spend your test coins.
+3. Select **I saved my words**. Enter the two words requested by number and select **Create account** to finish. You can export your phrase again under **Profile → Recovery phrase**.
+4. On another device, select **Restore with words**. Enter the words in order or select **Open phrase file**. The client uses the numbers to reconstruct the phrase and checks its checksum. Account creation and restoration work without email. History synchronisation requires a reachable archive node.
+
+## Chat and profile
+
+Use the compose button beside search to create a chat. A blank invitation field creates personal notes. Add a signed device invitation for each participant in a group. On desktop, the inbox and conversation appear side by side. Folders, reactions, GIFs, voice messages and video notes are available. Publication status shows the block number once confirmed.
+
+To add a friend, open **Contacts → My QR code**. Show it to one person, save the PNG or copy the code. Your friend opens **Add friend by QR**, then takes a photo, opens the image or pastes the code. Aegis shows the address for confirmation. Generate a fresh invitation for each friend. Restoring an account recovers its contacts and history. Add the new device to the MLS chat to send new messages from it.
+
+The **Stickers** button opens a panel beside the composer. Choose one of six Miso stickers or use **From file** to preview and send a PNG or WebP. Custom stickers become static PNGs of up to 160 pixels and 14 KiB. Their encrypted image data is included in the chat archive. Your sent custom stickers become available under **My stickers**.
+
+Open **Profile → Name and @username** to publish a name. Display names can repeat. Optional usernames contain 3–32 letters, digits or underscores and start with a letter. Search ignores case. Publishing costs a test coin. Old names and their wallet addresses stay public in block history. Changing or releasing a username frees it for another account.
+
+Theme, language, blocked accounts, node addresses, SOCKS port, Tor bridge and folders are encrypted for recovery. Offline changes are queued. Check **Settings → Settings backup** for confirmation. Use **Recovery node** to temporarily reach the archive when the normal route is unavailable.
+
+## Personalize Aegis
+
+Open **Settings → Appearance** to change the theme, accent, message text size, compact spacing or emoji motion. Send an emoji from the picker on its own and tap it to replay. System reduced-motion settings take priority. Your choices are included in the encrypted settings backup.
+
+**Settings → Nodes and Tor** shows your manual addresses, discovered nodes and the selected node. The active client downloads the public directory at startup and every 15 minutes using the configured connection. It keeps the last successful list on connection errors. You can refresh manually or turn discovery off. Until an operator submits a public endpoint, enter a reachable node yourself. [Aegis node directory](https://github.com/dr-lexus-dr/aegis-nodes)
+
+**Settings → Sessions** shows the local device and devices that signed confirmed records for your account, with the most recent block per device. A fresh device appears on other clients after a funded archive write and sync. The list records past activity and does not report online presence.
+
+**Profile → Wallet** shows your test balance, address, transfer action and earning rules. Mining an accepted block earns 10,000 coins plus publication fees. Registering a replica costs one coin. A valid storage proof earns one coin per started KiB of the original record. The client pays each serving node one coin per verified media chunk after checking the whole file.
+
+## Start a local network
+
+The distribution contains an Android ARM64 APK, a Linux x64 client and a Python node archive. Extract the Linux bundle and run `./aegis`. If the window turns black, try `FLUTTER_LINUX_RENDERER=software ./aegis`. On Linux the client needs a desktop secret store. Voice recording requires pactl, parec and FFmpeg.
+
+Install Python 3.10+ and the node’s requirements. From the project root or extracted node directory, start the first node with a private data directory:
+
+```sh
+python3 -m venv .aegis-venv
+. .aegis-venv/bin/activate
+pip install -r requirements.txt
+python -m node --data .aegis-a --port 8787 --mine 2 --peer http://127.0.0.1:8788
+```
+
+Start a second archive in another terminal:
+
+```sh
+.aegis-venv/bin/python -m node --data .aegis-b --port 8788 --peer http://127.0.0.1:8787 --disk-mb 1024 --upload-mib-hour 256
+```
+
+For a physical phone on the same LAN, bind the node with `--listen` using the PC’s LAN address. Enter that address and port in **Settings → Nodes and Tor**. The Android emulator reaches the host through `10.0.2.2`. Set the SOCKS port to 0 for direct connections. A new desktop account can also use `AEGIS_NODE_URL`. Node status is available at `/info`.
+
+Use **Profile → Wallet → Copy address** on the receiving device, then fund it from the test miner:
+
+```sh
+.aegis-venv/bin/python -m node.fund --data .aegis-a --amount 5000 RECIPIENT_ADDRESS
+```
+
+## Transport, media and test coins
+
+A nonzero SOCKS5 port routes requests through the configured proxy. On mobile, configure a bridge in a separate Tor application. Desktop clients can use an existing SOCKS5 service or launch installed tor and lyrebird with an obfs4 or webtunnel bridge. Mobile synchronisation runs while the app is active. Undelivered signed messages remain in the local queue.
+
+Mobile clients can record video notes. Desktop clients attach existing files. The file limit is 16 MiB. Opening media downloads and verifies its encrypted chunks, then makes a decrypted copy available to a player on the device. Confirmed history is recoverable while independent archives still serve it.
+
+Each block holds one transaction, requires eight leading zero bits in its SHA-256 hash and rewards its miner with 10,000 test units. Nodes adopt a validated branch with more accumulated work. Publication costs one unit per started KiB of payload. Start an archive with `--store` and an initial balance to register a replica. Use `--mine-seconds 10` to mine between messages. Each node needs its own data directory and one process per directory. The prototype tests rewards for archival commitments and periodic challenges. Retrieval payments come from the reader’s balance and settle in batches. The public block synchronisation API also allows unpaid downloads. Coin issuance and benchmark figures do not establish the value or durability of the test network.
+
+## Build and verify
+
+The clients use Flutter 3.50.1. Linux builds require clang, CMake, Ninja, pkg-config, GTK 3 and libsecret development files. Android builds use the Android SDK and a JDK. Use Xcode for iOS/macOS or Visual Studio C++ for Windows. The prototype Android APK carries a test signature. iOS distribution requires signing.
+
+```sh
+python -m unittest discover -s tests -v
+cd app
+flutter pub get --enforce-lockfile
+flutter test
+dart run tool/check_network.dart
+flutter build linux
+flutter build apk --target-platform android-arm64
+```
+
+The network test runs two archive processes and exercises MLS messaging, phrase recovery, media verification, fee settlement, membership changes and chain rollback. Public metadata includes transaction timing, size and wallet addresses. The recovery phrase controls separate archive and wallet keys. Copies of published ciphertext remain in other archives. The consensus, rewards and recovery protocol have not undergone an independent security audit.

@@ -1,0 +1,214 @@
+import argparse
+import json
+import logging
+import os
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import urlopen
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from .ledger import EMPTY, GENESIS, HEX, LOCK, Ledger, digest, encode, require, signed, validate_header
+
+LIMIT = 300_000
+PAGE = 128
+
+
+def wallet(directory):
+    file = directory / "miner.key"
+    if not file.exists():
+        key = Ed25519PrivateKey.generate()
+        with open(file, "xb", opener=lambda p, f: os.open(p, f, 0o600)) as stream:
+            stream.write(key.private_bytes_raw())
+    return Ed25519PrivateKey.from_private_bytes(file.read_bytes())
+
+
+def fetch(peer, path):
+    with urlopen(peer + path, timeout=8) as response:
+        data = response.read(LIMIT+1)
+        require(len(data) <= LIMIT, "oversize response")
+        return json.loads(data)
+
+
+def sync(chain, peer):
+    height = fetch(peer, "/info")["height"]
+    with LOCK:
+        ours = chain.headers.copy()
+    if height <= len(ours):
+        return
+    # Find the last shared header, then page the competing suffix.
+    lo, hi = 0, len(ours)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if fetch(peer, f"/headers/{mid}")[0] == ours[mid-1]:
+            lo = mid
+        else:
+            hi = mid-1
+    common = lo
+    parent = digest(ours[lo-1]) if lo else GENESIS
+    # Bound memory per attempt. A deep reorganisation is staged on disk.
+    import tempfile
+    with tempfile.TemporaryFile() as staging:
+        for i in range(common+1, height+1):
+            block = fetch(peer, f"/block/{i}")
+            validate_header(block[0], i, parent)
+            require(block[0][3] == digest(block[1]), "body mismatch")
+            parent = digest(block[0])
+            require(staging.tell() + len(encode(block)) <= chain.limit, "fork exceeds disk budget")
+            staging.write(encode(block) + b"\n")
+        staging.seek(0)
+        class Suffix:
+            def __len__(self):
+                return height - common
+            def __iter__(self):
+                return (json.loads(row) for row in staging)
+        chain.adopt(common, Suffix())
+
+
+class Archive(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, chain, mib_hour):
+        self.chain = chain
+        self.budget = mib_hour * 1024**2
+        self.started = time.monotonic()
+        self.sent = 0
+        self.relay = {}
+        super().__init__(address, API)
+
+
+class API(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(12)
+
+    def log_message(self, fmt, *args):
+        pass  # Avoid a persistent log of clients and requested records.
+
+    def reply(self, value, status=200):
+        body = encode(value)
+        with LOCK:
+            server = self.server
+            if time.monotonic() - server.started >= 3600:
+                server.started, server.sent = time.monotonic(), 0
+            if server.budget and server.sent + len(body) > server.budget:
+                status, body = 429, b'{"error":"hourly bandwidth budget reached"}'
+            else:
+                server.sent += len(body)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        route = self.path.strip("/").split("/")
+        chain = self.server.chain
+        try:
+            with LOCK:
+                if route == ["info"]:
+                    result = {"network": "aegis-lab-1", "height": len(chain.headers), "miner": chain.miner, "tip": chain.tip}
+                elif len(route) == 2 and route[0] == "headers":
+                    start = int(route[1])
+                    require(start >= 1, "invalid height")
+                    result = chain.headers[start-1:start-1+PAGE]
+                elif len(route) == 2 and route[0] == "block":
+                    result = chain.block(int(route[1]))
+                elif len(route)==2 and route[0]=="relay" and HEX.fullmatch(route[1]):
+                    now = time.monotonic()
+                    result = [tx for expires,tx in self.server.relay.values()
+                              if expires>now and tx[4]==route[1] and digest(tx) not in chain.state.seen][-4:]
+                elif len(route) == 2 and route[0] == "balance" and HEX.fullmatch(route[1]):
+                    result = chain.state.balances[route[1]]
+                else:
+                    raise ValueError("unknown route")
+            self.reply(result)
+        except (ValueError, TypeError) as exc:
+            self.reply({"error": str(exc)}, 400)
+
+    def do_POST(self):
+        try:
+            require(self.path in {"/submit","/relay"}, "unknown route")
+            length = int(self.headers.get("Content-Length", "0"))
+            require(0 < length <= LIMIT, "bad request size")
+            tx = json.loads(self.rfile.read(length))
+            require(tx != EMPTY, "local mining only")
+            if self.path == "/relay":
+                require(len(encode(tx))<60000 and isinstance(tx,list) and len(tx)==7 and tx[1]=="put","invalid relay envelope")
+                with LOCK:
+                    chain=self.server.chain
+                    chain.state.effects(tx,chain.miner)
+                    while len(self.server.relay)>=256:
+                        self.server.relay.pop(next(iter(self.server.relay)))
+                    self.server.relay[digest(tx)]=(time.monotonic()+120,tx)
+                self.reply({"id":digest(tx)})
+            else:
+                self.reply({"id": self.server.chain.mine(tx)})
+        except (ValueError, TypeError, RecursionError, IndexError, KeyError) as exc:
+            self.reply({"error": str(exc)}, 400)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Aegis archive and test coin miner")
+    parser.add_argument("--data", type=Path, default=Path(".aegis-node"))
+    parser.add_argument("--listen", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--peer", action="append", default=[])
+    parser.add_argument("--mine", type=int, default=0, help="empty PoW blocks at startup")
+    parser.add_argument("--fund", metavar="PUBLIC_KEY", help="send test coins from this miner at startup")
+    parser.add_argument("--amount", type=int, default=5000)
+    parser.add_argument("--disk-mb", type=int, default=1024)
+    parser.add_argument("--upload-mib-hour", type=int, default=1024)
+    parser.add_argument("--store", action="store_true", help="seal archival replicas and answer testnet challenges")
+    parser.add_argument("--mine-seconds", type=float, default=0, help="interval for periodic empty PoW blocks")
+    args = parser.parse_args()
+    args.data.mkdir(parents=True, exist_ok=True)
+    key = wallet(args.data)
+    chain = Ledger(args.data / "chain.sqlite", key.public_key().public_bytes_raw().hex(), args.disk_mb)
+    for _ in range(args.mine):
+        chain.mine(EMPTY)
+    if args.fund:
+        chain.mine(signed(key, "pay", args.fund, str(args.amount)))
+    server = Archive((args.listen, args.port), chain, args.upload_mib_hour)
+    peers = [p.rstrip("/") for p in args.peer]
+    for peer in peers:
+        require(urlparse(peer).scheme in {"http", "https"} and urlparse(peer).hostname, "invalid peer")
+    def follow():
+        while True:
+            for peer in peers:
+                try:
+                    sync(chain, peer)
+                except (ValueError, KeyError, IndexError, TypeError, OSError) as exc:
+                    logging.warning("peer unavailable or invalid: %s", exc)
+            time.sleep(2)
+    def operate():
+        from .storage import operate as prove
+        next_block = time.monotonic() + args.mine_seconds
+        while True:
+            try:
+                if args.mine_seconds>0 and time.monotonic()>=next_block:
+                    chain.mine(EMPTY)
+                    next_block = time.monotonic()+args.mine_seconds
+                if args.store:
+                    prove(chain,key,args.data)
+            except (ValueError,OSError) as exc:
+                logging.warning("mining: %s",exc)
+            time.sleep(2)
+    if args.store or args.mine_seconds>0:
+        threading.Thread(target=operate,daemon=True).start()
+    if peers:
+        threading.Thread(target=follow, daemon=True).start()
+    print(f"Aegis testnet {server.server_address}, miner {chain.miner}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

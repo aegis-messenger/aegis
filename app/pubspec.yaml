@@ -1,0 +1,37 @@
+name: aegis
+description: "Encrypted on-chain messenger for the Aegis test network."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  openmls: 4.0.0
+  cryptography: ^2.7.0
+  crypto: ^3.0.6
+  bip39: ^1.0.6
+  path_provider: ^2.1.5
+  flutter_secure_storage: ^10.0.0
+  record: ^6.1.0
+  image_picker: ^1.2.0
+  video_player: ^2.10.0
+  file_picker: ^10.3.0
+  open_filex: ^4.7.0
+  socks5_proxy: ^2.1.0
+  material_ui: ^1.1.0
+  zxing2: ^0.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/openmls-notices.txt
+    - assets/aegis-mark.png
+    - assets/stickers/

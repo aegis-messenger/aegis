@@ -1,0 +1,4 @@
+"NSMicrophoneUsageDescription" = "Aegis записывает голосовое сообщение по вашему запросу.";
+"NSCameraUsageDescription" = "Aegis использует камеру для записи видеокружка.";
+"NSPhotoLibraryUsageDescription" = "Выберите вложение для сообщения.";
+"NSLocalNetworkUsageDescription" = "Подключение к выбранным вами узлам Aegis в локальной сети.";
