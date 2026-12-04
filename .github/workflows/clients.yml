@@ -169,5 +169,15 @@ jobs:
           (cd downloads && sha256sum * > ../SHA256SUMS)
           # Attach the locally signed Android packages and refresh checksums before publishing.
           mv SHA256SUMS downloads/
-          gh release create "v$version" --target "$GITHUB_SHA" --draft \
-            --title "Aegis $version" --notes-file "packaging/releases/$version/notes.md" downloads/*
+          tag="v$version"
+          notes="packaging/releases/$version/notes.md"
+          if release=$(gh release view "$tag" --json isDraft,databaseId); then
+            test "$(jq -r .isDraft <<< "$release")" = true
+            release_id=$(jq -r .databaseId <<< "$release")
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+              -f target_commitish="$GITHUB_SHA" -F "body=@$notes" --silent
+            gh release upload "$tag" downloads/* --clobber
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft \
+              --title "Aegis $version" --notes-file "$notes" downloads/*
+          fi
