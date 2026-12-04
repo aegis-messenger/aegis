@@ -62,7 +62,8 @@ Future<void> main() async {
 
   try {
     await Openmls.init();
-    final alice = await device(newPhrase(), 'alice');
+    final aliceWords = newPhrase();
+    final alice = await device(aliceWords, 'alice');
     final bobWords = newPhrase();
     final bob = await device(bobWords, 'bob');
     final (first, url) = await node('first', []);
@@ -450,6 +451,32 @@ Future<void> main() async {
       reopened.history(chat).last['body'] == 'Free with a pending transfer' &&
           !alice.net.heights.containsKey(id(pendingDebit)),
       'pending wallet debit blocked free chat',
+    );
+    final freshOwner = await device(aliceWords, 'fresh-owner');
+    freshOwner.net.peers = [mirror];
+    await freshOwner.sync();
+    check(
+      !freshOwner.deviceInChat(freshOwner.groups[chat]!),
+      'fresh owner inherited MLS membership',
+    );
+    final replacement = await freshOwner.addFriend(
+      friendCode(await reopened.invite()),
+    );
+    check(replacement != chat, 'replacement reused read-only chat');
+    await freshOwner.sync();
+    await reopened.sync();
+    await freshOwner.send(
+      freshOwner.groups[replacement]!,
+      'text',
+      'Continued after recovery',
+    );
+    await freshOwner.sync();
+    await reopened.sync();
+    check(
+      reopened.history(replacement).last['body'] ==
+              'Continued after recovery' &&
+          freshOwner.history(chat).isNotEmpty,
+      'replacement chat delivery and history',
     );
     final (_, fork) = await node('fork', [
       '--mine',

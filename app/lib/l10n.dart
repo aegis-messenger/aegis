@@ -67,6 +67,10 @@ const _russian = <String, String>{
   "Refresh": "Обновить",
   "How to earn test coins": "Как получить тестовые монеты",
   "Mining": "Майнинг",
+  'The QR code belongs to a different contact':
+      'Этот QR-код принадлежит другому контакту',
+  'Recovered history': 'Восстановленная история',
+  'The creator can invite this device. To continue in a new chat, use a fresh invitation.': 'Создатель может пригласить это устройство. Для продолжения в новом чате используйте новое приглашение.',
   'Updates': 'Обновления',
   'Automatically download updates': 'Автоматически загружать обновления',
   'Check for updates': 'Проверить обновления',

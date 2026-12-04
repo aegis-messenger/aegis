@@ -64,6 +64,8 @@ jobs:
           mkdir -p ../recovery-results
           for run in 1 2 3; do
             dart run tool/check_network.dart | tee "../recovery-results/run-$run.log"
+            tail -1 "../recovery-results/run-$run.log" | jq -e 'select(.mediaRecoveryMs >= 0 and .textRecoveryMs >= 0 and .qrToFirstRelayMessageMs >= 0)' > "../recovery-results/run-$run.json"
+            echo "Archive recovery: $run/3 passed" >> "$GITHUB_STEP_SUMMARY"
           done
       - name: Measure experimental off-chain attachment recovery
         if: matrix.target == 'linux'
@@ -141,7 +143,7 @@ jobs:
   release:
     name: Prepare release downloads
     needs: [client, node]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Aegis ')
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Aegis ')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/codex/release-'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -162,6 +164,7 @@ jobs:
           mkdir downloads
           cp builds/client-{Linux,Windows,macOS,iOS}/* builds/node-*/* downloads/
           cp README.md README.ru.md LICENSE install.sh downloads/
+          tar -czf downloads/recovery-results.tar.gz -C builds/recovery-results .
           (cd downloads && sha256sum * > ../SHA256SUMS)
           # Attach the locally signed Android packages and refresh checksums before publishing.
           mv SHA256SUMS downloads/
