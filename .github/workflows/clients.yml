@@ -118,10 +118,11 @@ jobs:
       - name: Start executable and check its ledger
         run: python scripts/smoke_node.py dist/aegis-node${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Verify the Linux service installer
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.repository == 'aegis-messenger/aegis'
+        if: runner.os == 'Linux' && github.event_name != 'pull_request' && github.repository == 'aegis-messenger/aegis'
         run: |
           bash ./install.sh --ref "$GITHUB_SHA"
           systemctl is-enabled aegis-node.service
+          systemd-analyze verify /etc/systemd/system/aegis-node-update.{service,timer}
           curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:8787/info | python -c "import json,sys; assert json.load(sys.stdin)['network'] == 'aegis-lab-1'"
       - name: Package node
         shell: bash

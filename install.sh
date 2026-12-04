@@ -57,18 +57,20 @@ curl --proto '=https' -fLsS --retry 3 --connect-timeout 10 --max-time 120 \
 python3 - "$work" <<'PY'
 import pathlib, sys, tarfile
 work = pathlib.Path(sys.argv[1])
-required = {"install.sh", "packaging/update-node.py", "packaging/aegis-node-update.service",
-            "packaging/aegis-node-update.timer", "pyproject.toml", "requirements.txt", "packaging/aegis-node.service", "packaging/node.defaults",
+updates = {"packaging/update-node.py", "packaging/aegis-node-update.service", "packaging/aegis-node-update.timer"}
+optional = updates | {"install.sh"}
+required = {"pyproject.toml", "requirements.txt", "packaging/aegis-node.service", "packaging/node.defaults",
             "node/__init__.py", "node/__main__.py", "node/storage.py", "node/ledger.py", "node/fund.py"}
 with tarfile.open(work / "source.tar.gz") as archive:
     for m in archive:
         _, _, name = m.name.partition("/")
-        if name in required and m.isfile():
+        if (name in required or name in optional) and m.isfile():
             target = work / "source" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(archive.extractfile(m).read())
-            required.remove(name)
-if required:
+            required.discard(name)
+            optional.discard(name)
+if required or (updates - optional and optional):
     sys.exit("Incomplete Aegis source archive")
 PY
 digest=$(sha256sum "$work/source.tar.gz" | cut -d' ' -f1)
@@ -96,9 +98,11 @@ if [[ ! -e /etc/default/aegis-node ]]; then
 fi
 install -m 0644 "$work/source/packaging/aegis-node.service" /etc/systemd/system/aegis-node.service
 ln -sfn /opt/aegis-node/current/bin/aegis-node /usr/local/bin/aegis-node
-install -m 0644 "$work/source/install.sh" "$prefix/install.sh"
-install -m 0644 "$work/source/packaging/update-node.py" "$prefix/update-node.py"
-install -m 0644 "$work/source/packaging/aegis-node-update."{service,timer} /etc/systemd/system/
+if [[ -f "$work/source/packaging/update-node.py" ]]; then
+  install -m 0644 "$work/source/install.sh" "$prefix/install.sh"
+  install -m 0644 "$work/source/packaging/update-node.py" "$prefix/update-node.py"
+  install -m 0644 "$work/source/packaging/aegis-node-update."{service,timer} /etc/systemd/system/
+fi
 systemctl daemon-reload
 systemctl enable aegis-node.service
 if ! systemctl restart aegis-node.service || ! sleep 1 || ! systemctl is-active --quiet aegis-node.service; then
