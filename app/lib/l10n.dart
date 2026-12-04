@@ -182,7 +182,8 @@ const _russian = <String, String>{
   'Tor bridge (optional)': 'Мост Tor (необязательно)',
   'An obfs4 or webtunnel line for connecting through Tor.':
       'Строка obfs4 или webtunnel для подключения через Tor.',
-  'Enter 1 to 12 HTTP(S) addresses': 'Введите от 1 до 12 адресов HTTP(S)',
+  'Enter 1 to 12 HTTP(S) or WebSocket addresses':
+      'Введите от 1 до 12 адресов HTTP(S) или WebSocket',
   'Invalid port': 'Неверный порт',
   'Choose an image up to 12 MiB': 'Выберите изображение до 12 МиБ',
   'My QR code': 'Мой QR-код',

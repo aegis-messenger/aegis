@@ -6,11 +6,12 @@ class ArchiveSocket {
   final WebSocket socket;
   final HttpClient client;
   final void Function() disconnected;
+  final void Function(String) changed;
   final pending = <int, Completer<dynamic>>{};
   int sequence = 0;
   bool closed = false;
   Timer? idle;
-  ArchiveSocket(this.socket, this.client, this.disconnected) {
+  ArchiveSocket(this.socket, this.client, this.disconnected, this.changed) {
     socket.listen(_receive, onDone: close, onError: (Object _) => close());
     _idle();
   }
@@ -26,6 +27,12 @@ class ArchiveSocket {
         throw const FormatException();
       }
       final response = jsonDecode(frame);
+      if (response['event'] == 'tip' &&
+          response['tip'] is String &&
+          RegExp(r'^[a-f0-9]{64}$').hasMatch(response['tip'])) {
+        changed(response['tip']);
+        return;
+      }
       final id = response['id'];
       final status = response['status'];
       if (id is! int || status is! int || !pending.containsKey(id)) {
@@ -55,9 +62,7 @@ class ArchiveSocket {
     pending[id] = result;
     idle?.cancel();
     try {
-      socket.add(
-        jsonEncode({'id': id, 'path': path, if (body != null) 'body': body}),
-      );
+      socket.add(jsonEncode({'id': id, 'path': path, 'body': ?body}));
       return await result.future.timeout(const Duration(seconds: 12));
     } finally {
       pending.remove(id);

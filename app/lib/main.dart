@@ -247,20 +247,23 @@ class _Shell extends State<Shell> {
       error = e;
     }
     if (mounted) setState(() => busy = false);
-    timer = Timer.periodic(const Duration(seconds: 8), (_) {
-      if (mounted &&
-          model != null &&
-          !busy &&
-          ModalRoute.of(context)?.isCurrent == true) {
-        unawaited(
-          run(() async {
-            await applyAppearanceAndRoute();
-            await model!.sync();
-            await model!.archiveMissingPreferences();
-          }),
-        );
-      }
-    });
+    timer = Timer.periodic(const Duration(seconds: 8), (_) => syncWhenIdle());
+  }
+
+  void syncWhenIdle() {
+    final active = model;
+    if (mounted &&
+        active != null &&
+        !busy &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      unawaited(
+        run(() async {
+          await applyAppearanceAndRoute();
+          await active.sync();
+          await active.archiveMissingPreferences();
+        }),
+      );
+    }
   }
 
   Future<void> _login(String words) async {
@@ -290,6 +293,7 @@ class _Shell extends State<Shell> {
     await applyAppearanceAndRoute();
     directoryTimer?.cancel();
     final active = model!;
+    active.net.onArchiveChanged = syncWhenIdle;
     unawaited(updateDirectory(active));
     if (assetName(clientVersion) != null) {
       unawaited(checkUpdate(active, automatic: true));
@@ -792,8 +796,7 @@ class _Shell extends State<Shell> {
         selected = await m.acceptContact(request);
         section = Section.chats;
       } else {
-        (m.state['ignoredRequests'] ??= []).add(tx);
-        await m.save();
+        await m.declineContact(request);
       }
       return;
     }

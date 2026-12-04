@@ -74,7 +74,7 @@ bool validRoute(dynamic value) {
     if (s is! String || s.length > 2048) return false;
     final u = Uri.tryParse(s);
     return u != null &&
-        ['http', 'https'].contains(u.scheme) &&
+        ['http', 'https', 'ws', 'wss'].contains(u.scheme) &&
         u.host.isNotEmpty &&
         u.userInfo.isEmpty;
   });

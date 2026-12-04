@@ -294,7 +294,20 @@ class AccountSection extends StatelessWidget {
             ),
           );
         }
-        if (contacts.isEmpty && m.contactRequests.isEmpty) {
+        for (final request in m.sentRequests) {
+          content.add(
+            ListTile(
+              leading: const Icon(Icons.schedule),
+              title: Text(
+                m.profiles[request['chat']]?.label ?? request['chat'],
+              ),
+              subtitle: Text(context.tr('Contact request sent')),
+            ),
+          );
+        }
+        if (contacts.isEmpty &&
+            m.contactRequests.isEmpty &&
+            m.sentRequests.isEmpty) {
           content.add(
             Center(
               child: Text(context.tr('Members of your chats will appear here')),

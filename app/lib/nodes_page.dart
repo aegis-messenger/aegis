@@ -92,7 +92,7 @@ class _NodesPageState extends State<NodesPage> {
         () => error = n == null || n < 0 || n > 65535
             ? 'Invalid port'
             : nodes.isEmpty || !validRoute({...route, 'tor': 0, 'bridge': ''})
-            ? 'Enter 1 to 12 HTTP(S) addresses'
+            ? 'Enter 1 to 12 HTTP(S) or WebSocket addresses'
             : 'Invalid bridge settings',
       );
       return;

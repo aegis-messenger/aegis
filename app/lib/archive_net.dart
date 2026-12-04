@@ -21,6 +21,7 @@ class ArchiveNet {
   List<Tx> headers = [];
   Map<String, int> heights = {};
   String? primary;
+  void Function()? onArchiveChanged;
   List<String> discovered = [];
   Set<String> verified = {};
   bool directoryEnabled = true;
@@ -98,7 +99,8 @@ class ArchiveNet {
             path == '/repos/aegis-messenger/aegis/releases/latest')) {
       return _externalJson(base, url);
     }
-    if (!['http', 'https'].contains(url.scheme) || url.host.isEmpty) {
+    if (!['http', 'https', 'ws', 'wss'].contains(url.scheme) ||
+        url.host.isEmpty) {
       throw const FormatException('Invalid node address');
     }
     final key = (
@@ -110,7 +112,7 @@ class ArchiveNet {
       final client = _client(base);
       try {
         final uri = url.replace(
-          scheme: url.scheme == 'https' ? 'wss' : 'ws',
+          scheme: ['https', 'wss'].contains(url.scheme) ? 'wss' : 'ws',
           path: '/ws',
         );
         final ws = await WebSocket.connect(
@@ -118,7 +120,14 @@ class ArchiveNet {
           customClient: client,
           compression: CompressionOptions.compressionOff,
         ).timeout(const Duration(seconds: 8));
-        return ArchiveSocket(ws, client, () => _sockets.remove(key));
+        return ArchiveSocket(ws, client, () => _sockets.remove(key), (tip) {
+          if (torPort == key.$2 &&
+              primary == base &&
+              candidates.contains(base) &&
+              (headers.isEmpty || id(headers.last) != tip)) {
+            onArchiveChanged?.call();
+          }
+        });
       } catch (_) {
         client.close(force: true);
         _sockets.remove(key);

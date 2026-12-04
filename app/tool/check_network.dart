@@ -1,4 +1,5 @@
 // Integration check against two real archive processes and two OpenMLS databases.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -77,6 +78,12 @@ Future<void> main() async {
       'expected unfunded chat participants',
     );
     await alice.sync();
+    final watching = ArchiveNet([url.replaceFirst('http:', 'ws:')]);
+    await watching.refresh();
+    final blockNotice = Completer<void>();
+    watching.onArchiveChanged = () {
+      if (!blockNotice.isCompleted) blockNotice.complete();
+    };
     final firstMessageTimer = Stopwatch()..start();
     final qr = friendCode(await bob.invite());
     check(
@@ -105,6 +112,7 @@ Future<void> main() async {
       'text',
       'Привет с другого устройства 👋',
     );
+    await blockNotice.future.timeout(const Duration(seconds: 5));
     final preview = await device(bobWords, 'relay-preview');
     preview.net.peers = [url];
     final envelope = alice.out.lastWhere(
@@ -351,6 +359,17 @@ Future<void> main() async {
     );
     final contactSender = await device(newPhrase(), 'username-sender');
     contactSender.net.peers = [mirror];
+    await contactSender.requestContact('@AEGIS_TEST', reopened.account.address);
+    await reopened.sync();
+    final firstRequest = reopened.contactRequests.singleWhere(
+      (e) => e['from'] == contactSender.account.address,
+    );
+    await reopened.declineContact(firstRequest);
+    await contactSender.sync();
+    check(
+      contactSender.sentRequests.isEmpty && reopened.contactRequests.isEmpty,
+      'contact decline missing',
+    );
     await contactSender.requestContact('@AEGIS_TEST', reopened.account.address);
     await reopened.sync();
     final pending = reopened.contactRequests.singleWhere(

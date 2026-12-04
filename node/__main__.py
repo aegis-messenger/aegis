@@ -2,6 +2,7 @@ import argparse
 import json
 import logging
 import os
+import select
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -166,6 +167,9 @@ class API(BaseHTTPRequestHandler):
         from wsproto import WSConnection, ConnectionType
         from wsproto.events import AcceptConnection, CloseConnection, Ping, TextMessage, BytesMessage
         from wsproto.utilities import LocalProtocolError, RemoteProtocolError
+        if self.headers.get("Origin"):
+            self.reply({"error": "Native archive client required"}, 403)
+            return
         ws = WSConnection(ConnectionType.SERVER)
         self.close_connection = True
         try:
@@ -178,8 +182,25 @@ class API(BaseHTTPRequestHandler):
             return
         self.connection.settimeout(45)
         parts = bytearray()
+        last_read = time.monotonic()
+        tip = self.server.chain.tip
         try:
-            while data := self.rfile.read1(16384):
+            while time.monotonic() - last_read < 45:
+                with LOCK:
+                    current = self.server.chain.tip
+                if current != tip:
+                    tip = current
+                    status, notice = self.response({"event": "tip", "tip": tip})
+                    if status != 200:
+                        self.wfile.write(ws.send(CloseConnection(code=1008, reason="Bandwidth budget reached")))
+                        return
+                    self.wfile.write(ws.send(TextMessage(data=notice.decode())))
+                if not select.select([self.connection], [], [], 0.5)[0]:
+                    continue
+                data = self.rfile.read1(16384)
+                if not data:
+                    return
+                last_read = time.monotonic()
                 ws.receive_data(data)
                 for event in ws.events():
                     if isinstance(event, CloseConnection):

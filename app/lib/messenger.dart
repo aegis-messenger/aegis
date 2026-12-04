@@ -308,17 +308,44 @@ class Messenger {
     state['headers'] = net.headers;
   }
 
-  Iterable<Json> get contactRequests {
+  Iterable<Json> _requests({required bool incoming}) {
     final peers = groups.values.where(deviceInChat).map(directPeer).toSet();
-    final ignored = (state['ignoredRequests'] as List? ?? []).toSet();
-    return events.where(
-      (e) =>
-          e['type'] == 'contactRequest' &&
-          e['chat'] == account.address &&
-          e['from'] != account.address &&
-          !peers.contains(e['from']) &&
-          !ignored.contains(e['tx']),
+    final confirmed = events;
+    final declined = {
+      for (final e in confirmed.where((e) => e['type'] == 'contactDeclined'))
+        (e['chat'], e['from'], e['request']),
+    };
+    return confirmed.where((e) {
+      if (e['type'] != 'contactRequest') return false;
+      final peer = incoming ? e['from'] : e['chat'];
+      final principal = incoming ? e['chat'] : e['from'];
+      return principal == account.address &&
+          peer != account.address &&
+          !peers.contains(peer) &&
+          !declined.contains((e['from'], e['chat'], id([e['code']])));
+    });
+  }
+
+  Iterable<Json> get contactRequests => _requests(incoming: true);
+  Iterable<Json> get sentRequests => _requests(incoming: false);
+
+  Future<void> declineContact(Json request) async {
+    final sender = await inspectFriend(request['code']);
+    if (sender['account'] != request['from'] ||
+        request['chat'] != account.address) {
+      throw const FormatException('Invalid invitation signature');
+    }
+    await enqueue(
+      await envelopes(
+        {
+          'type': 'contactDeclined',
+          'chat': sender['account'],
+          'request': id([request['code']]),
+        },
+        [me, sender],
+      ),
     );
+    await sync();
   }
 
   Future<String?> requestContact(
@@ -344,12 +371,8 @@ class Messenger {
     for (final request in contactRequests) {
       if (request['from'] == peer) return acceptContact(request);
     }
-    if (events.any(
-      (e) =>
-          e['type'] == 'contactRequest' &&
-          e['from'] == account.address &&
-          e['issuer'] == state['device'] &&
-          e['chat'] == peer,
+    if (sentRequests.any(
+      (e) => e['issuer'] == state['device'] && e['chat'] == peer,
     )) {
       return null;
     }
@@ -944,6 +967,10 @@ class Messenger {
   bool validEvent(Json e) {
     bool key(dynamic v) => v is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(v);
     if (!key(e['chat']) || !key(e['issuer'])) return false;
+    if (e['type'] == 'contactDeclined') {
+      return (e['chat'] == account.address || e['from'] == account.address) &&
+          key(e['request']);
+    }
     if (e['type'] == 'contactRequest') {
       return (e['chat'] == account.address || e['from'] == account.address) &&
           e['code'] is String &&
