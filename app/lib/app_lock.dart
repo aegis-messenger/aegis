@@ -176,24 +176,26 @@ class AppLockState extends State<AppLock> with WidgetsBindingObserver {
         ),
       if (!unlocked)
         Positioned.fill(
-          child: Navigator(
-            pages: [
-              MaterialPage<void>(
-                child: ready
-                    ? _Unlock(this)
-                    : Scaffold(
-                        body: Center(
-                          child: readFailed
-                              ? TextButton(
-                                  onPressed: load,
-                                  child: Text(context.tr('Retry')),
-                                )
-                              : const CircularProgressIndicator(),
+          child: HeroControllerScope.none(
+            child: Navigator(
+              pages: [
+                MaterialPage<void>(
+                  child: ready
+                      ? _Unlock(this)
+                      : Scaffold(
+                          body: Center(
+                            child: readFailed
+                                ? TextButton(
+                                    onPressed: load,
+                                    child: Text(context.tr('Retry')),
+                                  )
+                                : const CircularProgressIndicator(),
+                          ),
                         ),
-                      ),
-              ),
-            ],
-            onDidRemovePage: (_) {},
+                ),
+              ],
+              onDidRemovePage: (_) {},
+            ),
           ),
         ),
     ],

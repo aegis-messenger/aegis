@@ -9,18 +9,15 @@ void main() {
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
     await tester.pumpWidget(const AegisApp());
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    });
-    await tester.pump();
+    await tester.pumpAndSettle();
+    final restore = find.widgetWithText(TextButton, 'Restore with words');
+    expect(tester.widget<TextButton>(restore).onPressed, isNotNull);
     expect(find.text('Create account'), findsOneWidget);
     await tester.tap(find.text('Restore with words'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
     await tester.tap(find.text('Cancel'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
     expect(find.text('Create account'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
