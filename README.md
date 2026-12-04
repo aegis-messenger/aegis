@@ -1,24 +1,28 @@
-# Aegis 0.1.0
+# Aegis 0.2.0
 
 English · [Русский](README.ru.md)
 
-Aegis is a prototype messenger on a proof-of-work test network. Independent nodes store encrypted messages and media chunks directly in blocks. The client downloads headers, checks inclusion and signatures, and retrieves media on demand. Profiles, messages and media are free to publish and retrieve at zero balance. Upgrade the node and client together. Version 2 blocks preserve historical balances and use the existing archive and recovery words.
+Aegis is a prototype messenger for verifiable history recovery. With your 24 words and a second synchronized archive, you can recover confirmed chats and media after the original archive goes offline. Independent nodes store encrypted messages and media chunks directly in blocks. The client downloads headers, checks inclusion and signatures, and retrieves media on demand. Profiles, messages and media are free to publish and retrieve at zero balance. Upgrade the node and client together. Version 2 blocks preserve historical balances and use the existing archive and recovery words.
 
-## Download 0.1.0
+## Download 0.2.0
 
-Download the Android APK, desktop client for your platform, or standalone archive node from [GitHub Releases](https://github.com/dr-lexus-dr/aegis/releases/tag/v0.1.0). The APK supports ARM64 and x86-64. Keep your recovery words when updating. Preview APKs signed by another machine have a different certificate. The iOS device bundle requires signing in Xcode. The macOS app has no Developer ID notarization. Verify a download against `SHA256SUMS`.
+Download the Android APK, desktop client for your platform, or standalone archive node from [GitHub Releases](https://github.com/aegis-messenger/aegis/releases/tag/v0.2.0). The APK supports ARM64 and x86-64. Keep your recovery words when updating. Preview APKs signed by another machine have a different certificate. The iOS device bundle requires signing in Xcode. The macOS app has no Developer ID notarization. Verify a download against `SHA256SUMS`.
+
+**Updates.** In Settings → Updates you can enable daily downloads from GitHub using the configured connection. The client verifies the package SHA-256. Restart on Linux or Windows to activate. Android opens the system installer. On macOS extract and replace the app. iOS requires manual signing. Android 0.1.0 used a temporary CI key. Save your words and sync pending messages before switching keys.
 
 ## Install the Linux node
 
 Run this command on a Linux host with Bash, curl, flock, Python 3.10+ with venv and systemd. The installer uses sudo for system installation.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/dr-lexus-dr/aegis/v0.1.0/install.sh) --ref v0.1.0
+bash <(curl -fsSL https://raw.githubusercontent.com/aegis-messenger/aegis/v0.2.0/install.sh) --ref v0.2.0
 ```
 
 The service starts on `127.0.0.1:8787`. Check it with `curl -fsS http://127.0.0.1:8787/info` or `systemctl status aegis-node`. Edit `/etc/default/aegis-node` to configure the listen address, port and peers, then run `sudo systemctl restart aegis-node`. Rerunning the installer retains the ledger and miner key in `/var/lib/aegis-node` and preserves your configuration. To install without a service, append `--standalone "$HOME/aegis-node"`. Use `--ref COMMIT` to install a specific source revision.
 
-GitHub Actions builds Android APKs, Linux and Windows bundles, a macOS app and an unsigned iOS device app. Apple device distribution requires your own signing credentials. Separate jobs start and check standalone node executables for Linux, Windows and macOS. The Linux job also builds a Python wheel. Open a successful run and download the corresponding artifact. [GitHub Actions](https://github.com/dr-lexus-dr/aegis/actions/workflows/clients.yml)
+To enable daily stable updates for the system service, run `sudo systemctl enable --now aegis-node-update.timer`. Check the result with `journalctl -u aegis-node-update.service`. Disable with `sudo systemctl disable --now aegis-node-update.timer`.
+
+GitHub Actions builds Android APKs, Linux and Windows bundles, a macOS app and an unsigned iOS device app. Apple device distribution requires your own signing credentials. Separate jobs start and check standalone node executables for Linux, Windows and macOS. The Linux job also builds a Python wheel. Open a successful run and download the corresponding artifact. [GitHub Actions](https://github.com/aegis-messenger/aegis/actions/workflows/clients.yml)
 
 ## Create or restore an account
 
@@ -45,11 +49,13 @@ Theme, language, blocked accounts, node addresses, SOCKS port, Tor bridge and fo
 
 Open **Settings → Appearance** to change the theme, accent, message text size, compact spacing or emoji motion. Send an emoji from the picker on its own and tap it to replay. System reduced-motion settings take priority. Your choices are included in the encrypted settings backup.
 
-**Settings → Nodes and Tor** shows your manual addresses, discovered nodes and the selected node. The active client downloads the public directory at startup and every 15 minutes using the configured connection. It keeps the last successful list on connection errors. You can refresh manually or turn discovery off. Until an operator submits a public endpoint, enter a reachable node yourself. [Aegis node directory](https://github.com/dr-lexus-dr/aegis-nodes)
+**Settings → Nodes and Tor** shows your manual addresses, discovered nodes and the selected node. The active client downloads the public directory at startup and every 15 minutes using the configured connection. It keeps the last successful list on connection errors. You can refresh manually or turn discovery off. Until an operator submits a public endpoint, enter a reachable node yourself. [Aegis node directory](https://github.com/aegis-messenger/aegis-nodes)
 
 **Settings → Sessions** shows the local device and devices that signed confirmed records for your account, with the most recent block per device. A fresh device appears on other clients after a confirmed archive write and sync. The list records past activity and does not report online presence.
 
 **Profile → Wallet** shows your test balance, address, transfer action and earning rules. Mining an accepted block earns 10,000 coins. Registering a replica costs one coin. A valid storage proof earns one coin per started KiB of the original record. Downloading and verifying media is free.
+
+Open **Profile → Wallet → Link a miner** and copy the setting into `/etc/default/aegis-node`. Run `sudo systemctl restart aegis-node`. For a standalone node, add `--reward-address WALLET_ADDRESS` to its usual launch command. Check `rewardAddress` in `/info`. New block rewards go directly to the account. The local miner key still signs storage proofs and spends its existing balance. Remove the setting and restart to resume local payouts.
 
 ## Start a local network
 

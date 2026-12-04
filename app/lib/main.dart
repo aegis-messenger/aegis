@@ -1,5 +1,6 @@
 import 'l10n.dart';
 import 'recovery_page.dart';
+import 'release_update.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -36,8 +37,21 @@ import 'bridge.dart';
 import 'messenger.dart';
 import 'protocol.dart';
 
-void main() {
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (managedDesktop) {
+    try {
+      final support = await getApplicationSupportDirectory();
+      if (await launchInstalledUpdate(
+        Directory('${support.path}/updates'),
+        arguments,
+      )) {
+        exit(0);
+      }
+    } on Exception {
+      // The bundled client can still run when user storage is unavailable.
+    }
+  }
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
       'OpenMLS',
@@ -275,10 +289,15 @@ class _Shell extends State<Shell> {
     directoryTimer?.cancel();
     final active = model!;
     unawaited(updateDirectory(active));
-    directoryTimer = Timer.periodic(
-      directoryInterval,
-      (_) => unawaited(updateDirectory(active, force: true)),
-    );
+    if (assetName(clientVersion) != null) {
+      unawaited(checkUpdate(active, automatic: true));
+    }
+    directoryTimer = Timer.periodic(directoryInterval, (_) {
+      unawaited(updateDirectory(active, force: true));
+      if (assetName(clientVersion) != null) {
+        unawaited(checkUpdate(active, automatic: true));
+      }
+    });
   }
 
   Future<void> updateDirectory(Messenger m, {bool force = false}) async {
@@ -539,7 +558,7 @@ class _Shell extends State<Shell> {
     }
   }
 
-  Future<void> scanFriend() async {
+  Future<void> scanFriend({String? expectedPeer}) async {
     final m = model!;
     final source = await openPage<String>(
       (ctx) => DetailPage(
@@ -573,6 +592,9 @@ class _Shell extends State<Shell> {
       code = await scanFriendQr(bytes);
     }
     final address = (await m.inspectFriend(code))['account'] as String;
+    if (expectedPeer != null && address != expectedPeer) {
+      throw const FormatException('The QR code belongs to a different contact');
+    }
     if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -658,6 +680,104 @@ class _Shell extends State<Shell> {
     if (value == null || value == widget.language) return;
     if (model != null) await model!.updatePreferences({'language': value});
     widget.onLanguage(value);
+  }
+
+  DateTime? lastUpdateCheck;
+  bool checkingUpdate = false;
+  Future<void> checkUpdate(Messenger active, {bool automatic = false}) async {
+    if (checkingUpdate || !identical(active, model)) return;
+    checkingUpdate = true;
+    Directory? temporary;
+    try {
+      if (automatic) {
+        if (await vault.read(key: 'aegis.autoUpdates') != 'on') return;
+        if (lastUpdateCheck != null &&
+            DateTime.now().difference(lastUpdateCheck!) <
+                const Duration(hours: 24)) {
+          return;
+        }
+        lastUpdateCheck = DateTime.now();
+      }
+      final update = await ReleaseUpdate.check(active.net);
+      if (!mounted || !identical(active, model)) return;
+      if (update == null) {
+        if (!automatic) {
+          await display(
+            context.tr('Updates'),
+            context.tr('This version is up to date'),
+            copy: false,
+          );
+        }
+        return;
+      }
+      final support = await getApplicationSupportDirectory();
+      final root = Directory('${support.path}/updates');
+      final installed = desktopExecutable(
+        Directory('${root.path}/${update.tag}'),
+      );
+      if (!managedDesktop || !await installed.exists()) {
+        temporary = await (await getTemporaryDirectory()).createTemp(
+          'aegis-update-',
+        );
+        final file = await update.download(temporary, active.net.torPort);
+        if (!mounted || !identical(active, model)) return;
+        if (managedDesktop) {
+          await stageDesktop(file, root, update.tag);
+        } else {
+          // Keep the verified file available while the system installer reads it.
+          final cache = Directory(
+            '${(await getTemporaryDirectory()).path}/aegis-releases/${update.tag}',
+          );
+          await cache.create(recursive: true);
+          final saved = await file.rename('${cache.path}/${update.name}');
+          if (!mounted) return;
+          final install = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text('Aegis ${update.tag}'),
+              content: Text(ctx.tr('Update downloaded and verified')),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(ctx.tr('Later')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(ctx.tr('Open update')),
+                ),
+              ],
+            ),
+          );
+          if (install == true) {
+            final opened = await OpenFilex.open(saved.path);
+            if (opened.type != ResultType.done) {
+              throw StateError(opened.message);
+            }
+          }
+          return;
+        }
+      }
+      if (mounted) {
+        await display(
+          'Aegis ${update.tag}',
+          context.tr('Restart Aegis to use the update'),
+          copy: false,
+        );
+      }
+    } catch (e) {
+      if (!automatic && mounted) {
+        await display(
+          context.tr('Updates'),
+          context.describeError(e),
+          copy: false,
+        );
+      }
+    } finally {
+      checkingUpdate = false;
+      if (temporary != null && await temporary.exists()) {
+        await temporary.delete(recursive: true);
+      }
+    }
   }
 
   Future<void> accountMenu(String action) async {
@@ -755,6 +875,35 @@ class _Shell extends State<Shell> {
         await m.sync(reportTransfer: id(transfer));
       case 'nodes':
         await networkSettings();
+      case 'updates':
+        final enabled = await vault.read(key: 'aegis.autoUpdates') == 'on';
+        if (!mounted) return;
+        final action = await showDialog<String>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: Text('${ctx.tr('Updates')} · $clientVersion'),
+            children: [
+              SwitchListTile(
+                value: enabled,
+                title: Text(ctx.tr('Automatically download updates')),
+                onChanged: (_) => Navigator.pop(ctx, 'toggle'),
+              ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, 'check'),
+                child: Text(ctx.tr('Check for updates')),
+              ),
+            ],
+          ),
+        );
+        if (action == 'toggle') {
+          await vault.write(
+            key: 'aegis.autoUpdates',
+            value: enabled ? 'off' : 'on',
+          );
+        }
+        if (action == 'check' || (action == 'toggle' && !enabled)) {
+          await checkUpdate(m);
+        }
       case 'licenses':
         showLicensePage(context: context, applicationName: 'Aegis');
       case 'block':
@@ -1019,6 +1168,7 @@ class _Shell extends State<Shell> {
 
   Widget conversation(Messenger m, Json g, bool wide) {
     final history = m.history(g['chat']);
+    final writable = m.deviceInChat(g);
     final messages = history.where((e) => e['type'] != 'reaction').toList();
     return Column(
       children: [
@@ -1064,7 +1214,7 @@ class _Shell extends State<Shell> {
                 value: 'folder',
                 child: Text(context.tr('Move to folder')),
               ),
-              if (g['owner'] == m.account.address) ...[
+              if (writable && g['owner'] == m.account.address) ...[
                 PopupMenuItem(
                   value: 'add',
                   child: Text(context.tr('Add device')),
@@ -1111,7 +1261,7 @@ class _Shell extends State<Shell> {
                           play: busy || e['height'] == null
                               ? null
                               : () => run(() => play(e)),
-                          react: busy
+                          react: busy || !writable
                               ? null
                               : () => run(() async {
                                   final r = await ask(
@@ -1167,131 +1317,157 @@ class _Shell extends State<Shell> {
           ),
         ),
         const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(26),
-                  ),
-                  child: Row(
-                    children: [
-                      PopupMenuButton<String>(
-                        enabled: !busy && !recording,
-                        tooltip: context.tr('Attachment'),
-                        icon: const Icon(Icons.attach_file),
-                        onSelected: (k) => run(() => attach(g, k)),
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'circle',
-                            child: Text(context.tr('Video note')),
-                          ),
-                          PopupMenuItem(value: 'gif', child: Text('GIF')),
-                          PopupMenuItem(
-                            value: 'voice',
-                            child: Text(context.tr('Audio file')),
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        tooltip: context.tr('Stickers'),
-                        icon: const Icon(Icons.sticky_note_2_outlined),
-                        onPressed: busy || recording
-                            ? null
-                            : () {
-                                FocusScope.of(context).unfocus();
-                                setState(() {
-                                  final opened = stickerChat == g['chat'];
-                                  closeStickers();
-                                  if (!opened) stickerChat = g['chat'];
-                                });
-                              },
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: draft,
-                          onTap: () {
-                            if (stickerChat != null) setState(closeStickers);
-                          },
-                          readOnly: recording,
-                          minLines: 1,
-                          maxLines: 4,
-                          decoration: InputDecoration(
-                            hintText: recording
-                                ? context.tr('Recording…')
-                                : context.tr('Message'),
-                            border: InputBorder.none,
+        if (!writable)
+          ListTile(
+            title: Text(context.tr('Recovered history')),
+            subtitle: Text(
+              context.tr(
+                'The creator can invite this device. To continue in a new chat, use a fresh invitation.',
+              ),
+            ),
+            trailing: TextButton(
+              onPressed: busy
+                  ? null
+                  : () => run(() async {
+                      final peer = m.directPeer(g);
+                      if (peer == null) {
+                        await newChat();
+                      } else {
+                        await scanFriend(expectedPeer: peer);
+                      }
+                    }),
+              child: Text(context.tr('New chat')),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainer,
+                      borderRadius: BorderRadius.circular(26),
+                    ),
+                    child: Row(
+                      children: [
+                        PopupMenuButton<String>(
+                          enabled: !busy && !recording,
+                          tooltip: context.tr('Attachment'),
+                          icon: const Icon(Icons.attach_file),
+                          onSelected: (k) => run(() => attach(g, k)),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'circle',
+                              child: Text(context.tr('Video note')),
+                            ),
+                            PopupMenuItem(value: 'gif', child: Text('GIF')),
+                            PopupMenuItem(
+                              value: 'voice',
+                              child: Text(context.tr('Audio file')),
+                            ),
+                          ],
+                        ),
+                        IconButton(
+                          tooltip: context.tr('Stickers'),
+                          icon: const Icon(Icons.sticky_note_2_outlined),
+                          onPressed: busy || recording
+                              ? null
+                              : () {
+                                  FocusScope.of(context).unfocus();
+                                  setState(() {
+                                    final opened = stickerChat == g['chat'];
+                                    closeStickers();
+                                    if (!opened) stickerChat = g['chat'];
+                                  });
+                                },
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: draft,
+                            onTap: () {
+                              if (stickerChat != null) setState(closeStickers);
+                            },
+                            readOnly: recording,
+                            minLines: 1,
+                            maxLines: 4,
+                            decoration: InputDecoration(
+                              hintText: recording
+                                  ? context.tr('Recording…')
+                                  : context.tr('Message'),
+                              border: InputBorder.none,
+                            ),
                           ),
                         ),
-                      ),
-                      PopupMenuButton<String>(
-                        tooltip: context.tr('Emoji'),
-                        enabled: !recording,
-                        icon: const Icon(Icons.sentiment_satisfied_alt),
-                        onSelected: (emoji) {
-                          final selection = draft.selection;
-                          final start = selection.isValid
-                              ? selection.start
-                              : draft.text.length;
-                          final end = selection.isValid ? selection.end : start;
-                          draft.value = TextEditingValue(
-                            text: draft.text.replaceRange(start, end, emoji),
-                            selection: TextSelection.collapsed(
-                              offset: start + emoji.length,
-                            ),
-                          );
-                        },
-                        itemBuilder: (_) => [
-                          for (final emoji in liveEmoji)
-                            PopupMenuItem(value: emoji, child: Text(emoji)),
-                        ],
-                      ),
-                    ],
+                        PopupMenuButton<String>(
+                          tooltip: context.tr('Emoji'),
+                          enabled: !recording,
+                          icon: const Icon(Icons.sentiment_satisfied_alt),
+                          onSelected: (emoji) {
+                            final selection = draft.selection;
+                            final start = selection.isValid
+                                ? selection.start
+                                : draft.text.length;
+                            final end = selection.isValid
+                                ? selection.end
+                                : start;
+                            draft.value = TextEditingValue(
+                              text: draft.text.replaceRange(start, end, emoji),
+                              selection: TextSelection.collapsed(
+                                offset: start + emoji.length,
+                              ),
+                            );
+                          },
+                          itemBuilder: (_) => [
+                            for (final emoji in liveEmoji)
+                              PopupMenuItem(value: emoji, child: Text(emoji)),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: draft,
-                builder: (_, v, _) {
-                  final send = !recording && v.text.trim().isNotEmpty;
-                  return IconButton.filled(
-                    tooltip: send
-                        ? context.tr('Send')
-                        : recording
-                        ? context.tr('Send recording')
-                        : context.tr('Record voice message'),
-                    onPressed: busy
-                        ? null
-                        : () => run(() async {
-                            if (!send) {
-                              await voice(g);
-                              return;
-                            }
-                            await m.send(g, 'text', v.text);
-                            if (selected == g['chat'] && draft.text == v.text) {
-                              draft.clear();
-                            } else if (drafts[g['chat']]?.text == v.text) {
-                              drafts.remove(g['chat']);
-                            }
-                            await m.sync();
-                          }),
-                    icon: Icon(
-                      send
-                          ? Icons.send_rounded
+                const SizedBox(width: 6),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: draft,
+                  builder: (_, v, _) {
+                    final send = !recording && v.text.trim().isNotEmpty;
+                    return IconButton.filled(
+                      tooltip: send
+                          ? context.tr('Send')
                           : recording
-                          ? Icons.stop
-                          : Icons.mic_none,
-                    ),
-                  );
-                },
-              ),
-            ],
+                          ? context.tr('Send recording')
+                          : context.tr('Record voice message'),
+                      onPressed: busy
+                          ? null
+                          : () => run(() async {
+                              if (!send) {
+                                await voice(g);
+                                return;
+                              }
+                              await m.send(g, 'text', v.text);
+                              if (selected == g['chat'] &&
+                                  draft.text == v.text) {
+                                draft.clear();
+                              } else if (drafts[g['chat']]?.text == v.text) {
+                                drafts.remove(g['chat']);
+                              }
+                              await m.sync();
+                            }),
+                      icon: Icon(
+                        send
+                            ? Icons.send_rounded
+                            : recording
+                            ? Icons.stop
+                            : Icons.mic_none,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }

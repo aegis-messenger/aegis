@@ -501,10 +501,18 @@ class Messenger {
     return profiles[peer]?.label ?? '$contactLabel ${peer.substring(0, 10)}';
   }
 
+  bool deviceInChat(Json group) =>
+      (group['members'] as List).any(
+        (member) => member['device'] == state['device'],
+      ) &&
+      state['rejoin']?[group['gid']] != true;
+
   Future<String> addFriend(String code) async {
     final peer = (await inspectFriend(code))['account'] as String;
     for (final group in groups.values) {
-      if (directPeer(group) == peer) return group['chat'];
+      if (directPeer(group) == peer && deviceInChat(group)) {
+        return group['chat'];
+      }
     }
     final pending = state['pendingFriends']?[peer];
     if (pending != null && !groups.containsKey(pending)) return pending;

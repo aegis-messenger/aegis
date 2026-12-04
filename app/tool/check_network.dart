@@ -62,7 +62,8 @@ Future<void> main() async {
 
   try {
     await Openmls.init();
-    final alice = await device(newPhrase(), 'alice');
+    final aliceWords = newPhrase();
+    final alice = await device(aliceWords, 'alice');
     final bobWords = newPhrase();
     final bob = await device(bobWords, 'bob');
     final (first, url) = await node('first', []);
@@ -76,6 +77,7 @@ Future<void> main() async {
       'expected unfunded chat participants',
     );
     await alice.sync();
+    final firstMessageTimer = Stopwatch()..start();
     final qr = friendCode(await bob.invite());
     check(
       (await alice.inspectFriend(qr))['account'] == bob.account.address,
@@ -114,6 +116,7 @@ Future<void> main() async {
       preview.history(chat).single['height'] == null,
       'provisional delivery',
     );
+    firstMessageTimer.stop();
     final file = File('${dir.path}/clip.mp4');
     final clip = await Process.run('ffmpeg', [
       '-hide_banner',
@@ -273,6 +276,12 @@ Future<void> main() async {
     await restored.send(restored.groups[chat]!, 'text', 'Новое устройство');
     await restored.sync();
     await alice.sync();
+    check(
+      alice
+          .history(chat)
+          .any((e) => e['body'] == 'Новое устройство' && e['height'] != null),
+      'restored message missing at recipient',
+    );
     await bob.sync();
     await alice.membership(
       alice.groups[chat]!,
@@ -443,6 +452,32 @@ Future<void> main() async {
           !alice.net.heights.containsKey(id(pendingDebit)),
       'pending wallet debit blocked free chat',
     );
+    final freshOwner = await device(aliceWords, 'fresh-owner');
+    freshOwner.net.peers = [mirror];
+    await freshOwner.sync();
+    check(
+      !freshOwner.deviceInChat(freshOwner.groups[chat]!),
+      'fresh owner inherited MLS membership',
+    );
+    final replacement = await freshOwner.addFriend(
+      friendCode(await reopened.invite()),
+    );
+    check(replacement != chat, 'replacement reused read-only chat');
+    await freshOwner.sync();
+    await reopened.sync();
+    await freshOwner.send(
+      freshOwner.groups[replacement]!,
+      'text',
+      'Continued after recovery',
+    );
+    await freshOwner.sync();
+    await reopened.sync();
+    check(
+      reopened.history(replacement).last['body'] ==
+              'Continued after recovery' &&
+          freshOwner.history(chat).isNotEmpty,
+      'replacement chat delivery and history',
+    );
     final (_, fork) = await node('fork', [
       '--mine',
       (reopened.net.headers.length + 2).toString(),
@@ -475,6 +510,7 @@ Future<void> main() async {
     stdout.writeln(
       jsonEncode({
         'verified': 'offline MLS, archive failover, seed recovery, media decode, corrupt block rejection, zero-balance profile and messaging, device add/revoke, outbox restart, unconfirmed relay, QR friendship, stickers, SOCKS routing, public username ownership, numbered phrase recovery, archived language, recovered appearance and discovery preferences, signed device sessions, encrypted account settings recovery, client reorg',
+        'qrToFirstRelayMessageMs': firstMessageTimer.elapsedMilliseconds,
         'videoBytes': bytes.length,
         'chunks': chunks.length,
         'retrievalFee': retrieval,

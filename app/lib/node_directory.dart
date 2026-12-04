@@ -3,7 +3,7 @@ import 'dart:io';
 import 'protocol.dart';
 
 const directoryUrl =
-    'https://raw.githubusercontent.com/dr-lexus-dr/aegis-nodes/main/nodes.json';
+    'https://raw.githubusercontent.com/aegis-messenger/aegis-nodes/main/nodes.json';
 const directoryInterval = Duration(minutes: 15);
 
 List<String> parseDirectory(dynamic data) {

@@ -1,4 +1,5 @@
 import 'l10n.dart';
+import 'release_update.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -222,6 +223,8 @@ class AccountSection extends StatelessWidget {
                   : context.tr('The first backup requires a connection'),
             ),
           ),
+          if (assetName(clientVersion) != null)
+            tile(Icons.system_update, context.tr('Updates'), 'updates'),
           tile(Icons.block, context.tr('Block contact'), 'block'),
           tile(Icons.description_outlined, context.tr('Licenses'), 'licenses'),
         ]);

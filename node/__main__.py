@@ -110,7 +110,7 @@ class API(BaseHTTPRequestHandler):
         try:
             with LOCK:
                 if route == ["info"]:
-                    result = {"network": "aegis-lab-1", "blockVersion": FREE_PUBLICATION_VERSION, "height": len(chain.headers), "miner": chain.miner, "tip": chain.tip}
+                    result = {"network": "aegis-lab-1", "blockVersion": FREE_PUBLICATION_VERSION, "height": len(chain.headers), "miner": chain.miner, "rewardAddress": chain.reward_address, "tip": chain.tip}
                 elif len(route) == 2 and route[0] == "headers":
                     start = int(route[1])
                     require(start >= 1, "invalid height")
@@ -140,7 +140,7 @@ class API(BaseHTTPRequestHandler):
                 require(len(encode(tx))<60000 and isinstance(tx,list) and len(tx)==7 and tx[1]=="put","invalid relay envelope")
                 with LOCK:
                     chain=self.server.chain
-                    chain.state.effects(tx,chain.miner)
+                    chain.state.effects(tx,chain.reward_address)
                     while len(self.server.relay)>=256:
                         self.server.relay.pop(next(iter(self.server.relay)))
                     self.server.relay[digest(tx)]=(time.monotonic()+120,tx)
@@ -158,6 +158,8 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--peer", action="append", default=[])
     parser.add_argument("--mine", type=int, default=0, help="empty PoW blocks at startup")
+    parser.add_argument("--reward-address", default=os.environ.get("AEGIS_REWARD_ADDRESS") or None,
+                        help="Aegis account that receives new block rewards (default: local miner)")
     parser.add_argument("--fund", metavar="PUBLIC_KEY", help="send test coins from this miner at startup")
     parser.add_argument("--amount", type=int, default=5000)
     parser.add_argument("--disk-mb", type=int, default=1024)
@@ -165,9 +167,12 @@ def main():
     parser.add_argument("--store", action="store_true", help="seal archival replicas and answer testnet challenges")
     parser.add_argument("--mine-seconds", type=float, default=0, help="interval for periodic empty PoW blocks")
     args = parser.parse_args()
+    if args.reward_address is not None and not HEX.fullmatch(args.reward_address):
+        parser.error("reward address must be a 64-character lowercase hex public key")
     args.data.mkdir(parents=True, exist_ok=True)
     key = wallet(args.data)
-    chain = Ledger(args.data / "chain.sqlite", key.public_key().public_bytes_raw().hex(), args.disk_mb)
+    chain = Ledger(args.data / "chain.sqlite", key.public_key().public_bytes_raw().hex(), args.disk_mb,
+                   reward_address=args.reward_address)
     for _ in range(args.mine):
         chain.mine(EMPTY)
     if args.fund:

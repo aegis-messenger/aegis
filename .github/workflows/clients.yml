@@ -56,7 +56,25 @@ jobs:
           cd app
           flutter analyze --no-pub
           flutter test --no-pub
-          dart run tool/check_network.dart
+      - name: Verify archive failover, clean recovery and delivery
+        if: matrix.target == 'linux'
+        working-directory: app
+        shell: bash
+        run: |
+          mkdir -p ../recovery-results
+          for run in 1 2 3; do
+            dart run tool/check_network.dart | tee "../recovery-results/run-$run.log"
+            tail -1 "../recovery-results/run-$run.log" | jq -e 'select(.mediaRecoveryMs >= 0 and .textRecoveryMs >= 0 and .qrToFirstRelayMessageMs >= 0)' > "../recovery-results/run-$run.json"
+            echo "Archive recovery: $run/3 passed" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Measure experimental off-chain attachment recovery
+        if: matrix.target == 'linux'
+        run: python -m scripts.check_attachment_storage > recovery-results/attachment-storage.json
+      - if: always() && matrix.target == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-results
+          path: recovery-results/
       - working-directory: app
         run: flutter build ${{ matrix.target }} --release --no-pub ${{ matrix.args }}
       - name: Package native bundle
@@ -100,7 +118,7 @@ jobs:
       - name: Start executable and check its ledger
         run: python scripts/smoke_node.py dist/aegis-node${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Verify the Linux service installer
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.repository == 'dr-lexus-dr/aegis'
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.repository == 'aegis-messenger/aegis'
         run: |
           bash ./install.sh --ref "$GITHUB_SHA"
           systemctl is-enabled aegis-node.service
@@ -125,7 +143,7 @@ jobs:
   release:
     name: Prepare release downloads
     needs: [client, node]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Aegis ')
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Aegis ')) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/codex/release-'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -146,9 +164,9 @@ jobs:
           mkdir downloads
           cp builds/client-{Linux,Windows,macOS,iOS}/* builds/node-*/* downloads/
           cp README.md README.ru.md LICENSE install.sh downloads/
+          tar -czf downloads/recovery-results.tar.gz -C builds/recovery-results .
           (cd downloads && sha256sum * > ../SHA256SUMS)
-          # The maintainer attaches the locally signed Android APK before publishing.
-          cat "packaging/releases/$version/android.sha256" >> SHA256SUMS
+          # Attach the locally signed Android packages and refresh checksums before publishing.
           mv SHA256SUMS downloads/
           gh release create "v$version" --target "$GITHUB_SHA" --draft \
             --title "Aegis $version" --notes-file "packaging/releases/$version/notes.md" downloads/*

@@ -26,7 +26,7 @@ if ! $standalone; then
   if ((EUID != 0)); then
     # A process-substitution descriptor is not preserved by sudo.
     if [[ ${BASH_SOURCE[0]} == /dev/fd/* || ${BASH_SOURCE[0]} == /proc/*/fd/* ]]; then
-      curl --proto '=https' -fsSL "https://raw.githubusercontent.com/dr-lexus-dr/aegis/$ref/install.sh" -o "$work/install.sh"
+      curl --proto '=https' -fsSL "https://raw.githubusercontent.com/aegis-messenger/aegis/$ref/install.sh" -o "$work/install.sh"
     else
       cp -- "${BASH_SOURCE[0]}" "$work/install.sh"
     fi
@@ -51,13 +51,14 @@ exec 9>"$prefix/.install.lock"
 flock -w 120 9 || { echo "Another Aegis installation is in progress." >&2; exit 1; }
 
 curl --proto '=https' -fLsS --retry 3 --connect-timeout 10 --max-time 120 \
-  "https://codeload.github.com/dr-lexus-dr/aegis/tar.gz/$ref" -o "$work/source.tar.gz"
+  "https://codeload.github.com/aegis-messenger/aegis/tar.gz/$ref" -o "$work/source.tar.gz"
 
 # Copy exactly the node, its packaging metadata and its service configuration.
 python3 - "$work" <<'PY'
 import pathlib, sys, tarfile
 work = pathlib.Path(sys.argv[1])
-required = {"pyproject.toml", "requirements.txt", "packaging/aegis-node.service", "packaging/node.defaults",
+required = {"install.sh", "packaging/update-node.py", "packaging/aegis-node-update.service",
+            "packaging/aegis-node-update.timer", "pyproject.toml", "requirements.txt", "packaging/aegis-node.service", "packaging/node.defaults",
             "node/__init__.py", "node/__main__.py", "node/storage.py", "node/ledger.py", "node/fund.py"}
 with tarfile.open(work / "source.tar.gz") as archive:
     for m in archive:
@@ -95,6 +96,9 @@ if [[ ! -e /etc/default/aegis-node ]]; then
 fi
 install -m 0644 "$work/source/packaging/aegis-node.service" /etc/systemd/system/aegis-node.service
 ln -sfn /opt/aegis-node/current/bin/aegis-node /usr/local/bin/aegis-node
+install -m 0644 "$work/source/install.sh" "$prefix/install.sh"
+install -m 0644 "$work/source/packaging/update-node.py" "$prefix/update-node.py"
+install -m 0644 "$work/source/packaging/aegis-node-update."{service,timer} /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable aegis-node.service
 if ! systemctl restart aegis-node.service || ! sleep 1 || ! systemctl is-active --quiet aegis-node.service; then

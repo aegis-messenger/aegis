@@ -185,9 +185,11 @@ def apply_block(state, block, height, parent):
 
 
 class Ledger:
-    def __init__(self, path, miner, disk_mb=1024):
+    def __init__(self, path, miner, disk_mb=1024, *, reward_address=None):
         self.path = Path(path)
         self.miner = miner
+        self.reward_address = miner if reward_address is None else reward_address
+        require(bool(HEX.fullmatch(self.reward_address)), "invalid reward address")
         self.limit = disk_mb * 1024 * 1024
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS blocks (height INTEGER PRIMARY KEY, hash TEXT UNIQUE, header TEXT, body TEXT)")
@@ -220,8 +222,8 @@ class Ledger:
         with LOCK:
             if tx != EMPTY and digest(tx) in self.state.seen:
                 return digest(tx)
-            delta = self.state.effects(tx, self.miner)
-            header = [NET, len(self.headers)+1, self.tip, digest(tx), topic_for(tx), self.miner, 0, FREE_PUBLICATION_VERSION]
+            delta = self.state.effects(tx, self.reward_address)
+            header = [NET, len(self.headers)+1, self.tip, digest(tx), topic_for(tx), self.reward_address, 0, FREE_PUBLICATION_VERSION]
             while not digest(header).startswith("00"):
                 header[6] += 1
             with self.db:
