@@ -4,12 +4,16 @@
 
 Aegis — прототип мессенджера с собственной тестовой PoW-цепочкой. Текст, зашифрованные части медиа и личные папки записываются непосредственно в блоки. Каждый независимый архив хранит всю подтверждённую цепочку. Flutter-клиент скачивает заголовки, проверяет работу и подпись транзакции, загружает свои записи по индексу и запрашивает медиа при открытии. Публикация профиля, переписка и скачивание медиа бесплатны даже при нулевом балансе. Обновите клиент и узел. Новая версия продолжает существующую цепочку и проверяет старые блоки по прежним правилам.
 
+## Скачать 0.1.0
+
+На [странице релиза](https://github.com/dr-lexus-dr/aegis/releases/tag/v0.1.0) выберите APK для Android (ARM64 и x86-64), клиент для компьютера или архивный узел. Сохраните фразу восстановления перед обновлением. У тестовых APK, собранных на другом ПК, может отличаться подпись. Сборку iOS нужно подписать в Xcode. У приложения macOS нет нотариального заверения Apple. Контрольные суммы файлов приведены в `SHA256SUMS`.
+
 ## Установка узла на Linux
 
 Для установки нужны Bash, curl, flock, Python 3.10+ с venv и systemd. Установщик запросит sudo для системной службы.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/dr-lexus-dr/aegis/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/dr-lexus-dr/aegis/v0.1.0/install.sh) --ref v0.1.0
 ```
 
 Служба стартует на `127.0.0.1:8787`. Проверка — `curl -fsS http://127.0.0.1:8787/info` или `systemctl status aegis-node`. Адрес, порт и соседние узлы задаются в `/etc/default/aegis-node`. После изменения выполните `sudo systemctl restart aegis-node`. При повторной установке сохраняются конфигурация, база и ключ майнера в `/var/lib/aegis-node`. Для установки без службы допишите `--standalone "$HOME/aegis-node"`, для выбора конкретной ревизии — `--ref COMMIT`.
@@ -105,7 +109,7 @@ flutter pub get --enforce-lockfile
 flutter run -d linux
 ```
 
-Команды для пакетов — `flutter build linux`, `flutter build apk --target-platform android-arm64`, `flutter build windows`, `flutter build macos` и `flutter build ios --no-codesign`. Матрица сборки в .github/workflows/clients.yml запускается при push в main, создании тега v*, на pull request и вручную. Распространение iOS-приложения требует подписи владельца. Android APK прототипа использует тестовую подпись.
+Команды для пакетов — `flutter build linux`, `flutter build apk --target-platform android-arm64`, `flutter build windows`, `flutter build macos` и `flutter build ios --no-codesign`. Матрица сборки в .github/workflows/clients.yml запускается при push в main, создании тега v*, на pull request и вручную. Распространение iOS-приложения требует подписи владельца. Публичный APK подписан релизным ключом Aegis. Обычные проверочные сборки Android в Actions используют тестовую подпись.
 
 В мобильном клиенте камера записывает короткое видео, на ПК можно прикрепить готовое. На Android, iOS и macOS просмотр кружка предусмотрен внутри приложения. В Windows и Linux аудио и видео открываются системным плеером. Медиа ограничены 16 МиБ на файл. Вложение скачивается бесплатно. Плееру на устройстве передаётся расшифрованная временная копия.
 

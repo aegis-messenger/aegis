@@ -4,12 +4,16 @@ English · [Русский](README.ru.md)
 
 Aegis is a prototype messenger on a proof-of-work test network. Independent nodes store encrypted messages and media chunks directly in blocks. The client downloads headers, checks inclusion and signatures, and retrieves media on demand. Profiles, messages and media are free to publish and retrieve at zero balance. Upgrade the node and client together. Version 2 blocks preserve historical balances and use the existing archive and recovery words.
 
+## Download 0.1.0
+
+Download the Android APK, desktop client for your platform, or standalone archive node from [GitHub Releases](https://github.com/dr-lexus-dr/aegis/releases/tag/v0.1.0). The APK supports ARM64 and x86-64. Keep your recovery words when updating. Preview APKs signed by another machine have a different certificate. The iOS device bundle requires signing in Xcode. The macOS app has no Developer ID notarization. Verify a download against `SHA256SUMS`.
+
 ## Install the Linux node
 
 Run this command on a Linux host with Bash, curl, flock, Python 3.10+ with venv and systemd. The installer uses sudo for system installation.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/dr-lexus-dr/aegis/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/dr-lexus-dr/aegis/v0.1.0/install.sh) --ref v0.1.0
 ```
 
 The service starts on `127.0.0.1:8787`. Check it with `curl -fsS http://127.0.0.1:8787/info` or `systemctl status aegis-node`. Edit `/etc/default/aegis-node` to configure the listen address, port and peers, then run `sudo systemctl restart aegis-node`. Rerunning the installer retains the ledger and miner key in `/var/lib/aegis-node` and preserves your configuration. To install without a service, append `--standalone "$HOME/aegis-node"`. Use `--ref COMMIT` to install a specific source revision.
@@ -84,7 +88,7 @@ Each block holds one transaction, requires eight leading zero bits in its SHA-25
 
 ## Build and verify
 
-The clients use Flutter 3.50.1. Linux builds require clang, CMake, Ninja, pkg-config, GTK 3 and libsecret development files. Android builds use the Android SDK and a JDK. Use Xcode for iOS/macOS or Visual Studio C++ for Windows. The prototype Android APK carries a test signature. iOS distribution requires signing.
+The clients use Flutter 3.50.1. Linux builds require clang, CMake, Ninja, pkg-config, GTK 3 and libsecret development files. Android builds use the Android SDK and a JDK. Use Xcode for iOS/macOS or Visual Studio C++ for Windows. The public Android APK is signed with the Aegis release key. Android artifacts produced by ordinary CI runs use a development signature. iOS distribution requires signing.
 
 ```sh
 python -m unittest discover -s tests -v

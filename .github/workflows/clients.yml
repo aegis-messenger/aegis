@@ -121,3 +121,34 @@ jobs:
           name: node-${{ matrix.name }}
           path: artifacts/*
           if-no-files-found: error
+
+  release:
+    name: Prepare release downloads
+    needs: [client, node]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Aegis ')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: builds
+      - name: Create a draft for the verified revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+$/\1/p' app/pubspec.yaml)
+          test -n "$version"
+          test "$(git log -1 --format=%s)" = "Release Aegis $version"
+          mkdir downloads
+          cp builds/client-{Linux,Windows,macOS,iOS}/* builds/node-*/* downloads/
+          cp README.md README.ru.md LICENSE install.sh downloads/
+          (cd downloads && sha256sum * > ../SHA256SUMS)
+          # The maintainer attaches the locally signed Android APK before publishing.
+          cat "packaging/releases/$version/android.sha256" >> SHA256SUMS
+          mv SHA256SUMS downloads/
+          gh release create "v$version" --target "$GITHUB_SHA" --draft \
+            --title "Aegis $version" --notes-file "packaging/releases/$version/notes.md" downloads/*

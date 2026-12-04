@@ -55,7 +55,7 @@ class AegisApp extends StatefulWidget {
 class _AegisApp extends State<AegisApp> {
   final storage = const FlutterSecureStorage();
   ThemeMode mode = ThemeMode.system;
-  String language = 'en', accent = 'Olive';
+  String language = 'en', accent = 'Ocean';
   bool languageChanged = false;
   bool changed = false;
   Future<void> saving = Future<void>.value();
@@ -164,7 +164,19 @@ class _Shell extends State<Shell> {
   Messenger? model;
   Timer? timer, directoryTimer;
   bool busy = true, recording = false;
-  String? selected;
+  String? _selected;
+  String? get selected => _selected;
+  final drafts = <String, TextEditingValue>{};
+
+  set selected(String? chat) {
+    if (chat == _selected) return;
+    if (_selected != null && draft.text.isNotEmpty) {
+      drafts[_selected!] = draft.value;
+    }
+    _selected = chat;
+    draft.value = drafts.remove(chat) ?? TextEditingValue.empty;
+  }
+
   Object? error;
   Section section = Section.chats;
   String? stickerChat;
@@ -1071,53 +1083,66 @@ class _Shell extends State<Shell> {
             builder: (_, bounds) => Column(
               children: [
                 Expanded(
-                  child: ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.all(16),
-                    itemCount: messages.length,
-                    itemBuilder: (context, i) {
-                      final e = messages[messages.length - i - 1];
-                      final own = e['from'] == m.account.address;
-                      final reactions = history
-                          .where(
-                            (r) =>
-                                r['type'] == 'reaction' &&
-                                r['target'] == e['event'],
-                          )
-                          .map((r) => r['body'] as String)
-                          .toList();
-                      return MessageBubble(
-                        key: ValueKey(e['event']),
-                        motion: m.state['motion'] != false,
-                        compact: m.state['compact'] == true,
-                        messageSize: (m.state['messageSize'] as int? ?? 16)
-                            .toDouble(),
-                        event: e,
-                        senderName: m.profiles[e['from']]?.label,
-                        own: own,
-                        reactions: reactions,
-                        play: busy || e['height'] == null
-                            ? null
-                            : () => run(() => play(e)),
-                        react: busy
-                            ? null
-                            : () => run(() async {
-                                final r = await ask(
-                                  context.tr('Reaction'),
-                                  value: '👍',
-                                );
-                                if (r != null && r.isNotEmpty) {
-                                  await m.send(
-                                    g,
-                                    'reaction',
-                                    r,
-                                    target: e['event'],
+                  child: ChatBackdrop(
+                    child: ListView.builder(
+                      reverse: true,
+                      padding: const EdgeInsets.all(16),
+                      itemCount: messages.length,
+                      itemBuilder: (context, i) {
+                        final e = messages[messages.length - i - 1];
+                        final own = e['from'] == m.account.address;
+                        final reactions = history
+                            .where(
+                              (r) =>
+                                  r['type'] == 'reaction' &&
+                                  r['target'] == e['event'],
+                            )
+                            .map((r) => r['body'] as String)
+                            .toList();
+                        final bubble = MessageBubble(
+                          motion: m.state['motion'] != false,
+                          compact: m.state['compact'] == true,
+                          messageSize: (m.state['messageSize'] as int? ?? 16)
+                              .toDouble(),
+                          event: e,
+                          senderName: m.profiles[e['from']]?.label,
+                          own: own,
+                          reactions: reactions,
+                          play: busy || e['height'] == null
+                              ? null
+                              : () => run(() => play(e)),
+                          react: busy
+                              ? null
+                              : () => run(() async {
+                                  final r = await ask(
+                                    context.tr('Reaction'),
+                                    value: '👍',
                                   );
-                                  await m.sync();
-                                }
-                              }),
-                      );
-                    },
+                                  if (r != null && r.isNotEmpty) {
+                                    await m.send(
+                                      g,
+                                      'reaction',
+                                      r,
+                                      target: e['event'],
+                                    );
+                                    await m.sync();
+                                  }
+                                }),
+                        );
+                        final previous = messages.length - i - 2;
+                        final day = messageDay(e);
+                        return Column(
+                          key: ValueKey(e['event']),
+                          children: [
+                            if (day != null &&
+                                (previous < 0 ||
+                                    day != messageDay(messages[previous])))
+                              ChatDay(day),
+                            bubble,
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ),
                 if (stickerChat == g['chat'])
@@ -1143,86 +1168,92 @@ class _Shell extends State<Shell> {
         ),
         const Divider(height: 1),
         Padding(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(
             children: [
               Expanded(
-                child: Row(
-                  children: [
-                    PopupMenuButton<String>(
-                      enabled: !busy && !recording,
-                      tooltip: context.tr('Attachment'),
-                      icon: const Icon(Icons.attach_file),
-                      onSelected: (k) => run(() => attach(g, k)),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'circle',
-                          child: Text(context.tr('Video note')),
-                        ),
-                        PopupMenuItem(value: 'gif', child: Text('GIF')),
-                        PopupMenuItem(
-                          value: 'voice',
-                          child: Text(context.tr('Audio file')),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      tooltip: context.tr('Stickers'),
-                      icon: const Icon(Icons.sticky_note_2_outlined),
-                      onPressed: busy || recording
-                          ? null
-                          : () {
-                              FocusScope.of(context).unfocus();
-                              setState(() {
-                                final opened = stickerChat == g['chat'];
-                                closeStickers();
-                                if (!opened) stickerChat = g['chat'];
-                              });
-                            },
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: draft,
-                        onTap: () {
-                          if (stickerChat != null) setState(closeStickers);
-                        },
-                        readOnly: recording,
-                        minLines: 1,
-                        maxLines: 4,
-                        decoration: InputDecoration(
-                          hintText: recording
-                              ? context.tr('Recording…')
-                              : context.tr('Message'),
-                          border: InputBorder.none,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(26),
+                  ),
+                  child: Row(
+                    children: [
+                      PopupMenuButton<String>(
+                        enabled: !busy && !recording,
+                        tooltip: context.tr('Attachment'),
+                        icon: const Icon(Icons.attach_file),
+                        onSelected: (k) => run(() => attach(g, k)),
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'circle',
+                            child: Text(context.tr('Video note')),
+                          ),
+                          PopupMenuItem(value: 'gif', child: Text('GIF')),
+                          PopupMenuItem(
+                            value: 'voice',
+                            child: Text(context.tr('Audio file')),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        tooltip: context.tr('Stickers'),
+                        icon: const Icon(Icons.sticky_note_2_outlined),
+                        onPressed: busy || recording
+                            ? null
+                            : () {
+                                FocusScope.of(context).unfocus();
+                                setState(() {
+                                  final opened = stickerChat == g['chat'];
+                                  closeStickers();
+                                  if (!opened) stickerChat = g['chat'];
+                                });
+                              },
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: draft,
+                          onTap: () {
+                            if (stickerChat != null) setState(closeStickers);
+                          },
+                          readOnly: recording,
+                          minLines: 1,
+                          maxLines: 4,
+                          decoration: InputDecoration(
+                            hintText: recording
+                                ? context.tr('Recording…')
+                                : context.tr('Message'),
+                            border: InputBorder.none,
+                          ),
                         ),
                       ),
-                    ),
-                    PopupMenuButton<String>(
-                      tooltip: context.tr('Emoji'),
-                      enabled: !recording,
-                      icon: const Icon(Icons.sentiment_satisfied_alt),
-                      onSelected: (emoji) {
-                        final selection = draft.selection;
-                        final start = selection.isValid
-                            ? selection.start
-                            : draft.text.length;
-                        final end = selection.isValid ? selection.end : start;
-                        draft.value = TextEditingValue(
-                          text: draft.text.replaceRange(start, end, emoji),
-                          selection: TextSelection.collapsed(
-                            offset: start + emoji.length,
-                          ),
-                        );
-                      },
-                      itemBuilder: (_) => [
-                        for (final emoji in liveEmoji)
-                          PopupMenuItem(value: emoji, child: Text(emoji)),
-                      ],
-                    ),
-                  ],
+                      PopupMenuButton<String>(
+                        tooltip: context.tr('Emoji'),
+                        enabled: !recording,
+                        icon: const Icon(Icons.sentiment_satisfied_alt),
+                        onSelected: (emoji) {
+                          final selection = draft.selection;
+                          final start = selection.isValid
+                              ? selection.start
+                              : draft.text.length;
+                          final end = selection.isValid ? selection.end : start;
+                          draft.value = TextEditingValue(
+                            text: draft.text.replaceRange(start, end, emoji),
+                            selection: TextSelection.collapsed(
+                              offset: start + emoji.length,
+                            ),
+                          );
+                        },
+                        itemBuilder: (_) => [
+                          for (final emoji in liveEmoji)
+                            PopupMenuItem(value: emoji, child: Text(emoji)),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: draft,
                 builder: (_, v, _) {
@@ -1241,12 +1272,16 @@ class _Shell extends State<Shell> {
                               return;
                             }
                             await m.send(g, 'text', v.text);
-                            if (draft.text == v.text) draft.clear();
+                            if (selected == g['chat'] && draft.text == v.text) {
+                              draft.clear();
+                            } else if (drafts[g['chat']]?.text == v.text) {
+                              drafts.remove(g['chat']);
+                            }
                             await m.sync();
                           }),
                     icon: Icon(
                       send
-                          ? Icons.arrow_upward
+                          ? Icons.send_rounded
                           : recording
                           ? Icons.stop
                           : Icons.mic_none,
@@ -1293,7 +1328,8 @@ class _Shell extends State<Shell> {
                   padding: EdgeInsets.all(10),
                   child: AegisMark(),
                 ),
-                centerTitle: true,
+                centerTitle: false,
+                titleSpacing: 0,
                 title: Text(
                   m == null || section == Section.chats
                       ? 'Aegis'

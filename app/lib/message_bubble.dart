@@ -33,7 +33,7 @@ class MessageBubble extends StatelessWidget {
     final scheme = theme.colorScheme;
     final confirmed = event['height'] != null;
     final sender = event['from'] as String;
-    final bg = own ? scheme.primaryContainer : scheme.surfaceContainerHigh;
+    final bg = own ? scheme.primaryContainer : scheme.surface;
     final fg = own && event['type'] != 'sticker'
         ? scheme.onPrimaryContainer
         : scheme.onSurface;
@@ -99,7 +99,7 @@ class MessageBubble extends StatelessWidget {
                     children: [
                       if (time.isNotEmpty) Text(time, style: captionStyle),
                       Icon(
-                        confirmed ? Icons.check_circle_outline : Icons.schedule,
+                        confirmed ? Icons.done_rounded : Icons.schedule,
                         size: 14,
                         color: fg,
                       ),

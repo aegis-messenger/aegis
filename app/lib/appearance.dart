@@ -2,12 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 const accents = {
   'Olive': Color(0xff92b95b),
-  'Ocean': Color(0xff3784ad),
+  'Ocean': Color(0xff288bc0),
   'Violet': Color(0xff896ccd),
   'Rose': Color(0xffc76386),
 };
 
-ThemeData aegisTheme(Brightness brightness, [String accent = 'Olive']) {
+ThemeData aegisTheme(Brightness brightness, [String accent = 'Ocean']) {
   final dark = brightness == Brightness.dark;
   final olive =
       ColorScheme.fromSeed(
@@ -33,21 +33,44 @@ ThemeData aegisTheme(Brightness brightness, [String accent = 'Olive']) {
   final scheme = accent == 'Olive'
       ? olive
       : ColorScheme.fromSeed(
-          seedColor: accents[accent] ?? accents.values.first,
+          seedColor: accents[accent] ?? accents['Ocean']!,
           brightness: brightness,
         );
+  final palette = accent == 'Ocean'
+      ? scheme.copyWith(
+          surface: dark ? const Color(0xff172431) : const Color(0xffffffff),
+          onSurface: dark ? const Color(0xffedf4fa) : const Color(0xff172c3c),
+          surfaceContainerLow: dark
+              ? const Color(0xff101d29)
+              : const Color(0xffe6f0f3),
+          surfaceContainer: dark
+              ? const Color(0xff213344)
+              : const Color(0xffedf3f7),
+          surfaceContainerHigh: dark
+              ? const Color(0xff263a4b)
+              : const Color(0xffe7eff4),
+          primary: dark ? const Color(0xff76c9fa) : const Color(0xff086a9d),
+          onPrimary: dark ? const Color(0xff07334c) : Colors.white,
+          primaryContainer: dark
+              ? const Color(0xff245273)
+              : const Color(0xffd5ecfa),
+          onPrimaryContainer: dark
+              ? const Color(0xffe9f6ff)
+              : const Color(0xff12364b),
+        )
+      : scheme;
   return ThemeData(
     useMaterial3: true,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: scheme.surface,
+    colorScheme: palette,
+    scaffoldBackgroundColor: palette.surface,
     appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
-      foregroundColor: scheme.onSurface,
+      backgroundColor: palette.surface,
+      foregroundColor: palette.onSurface,
       centerTitle: false,
       elevation: 0,
       scrolledUnderElevation: 0,
     ),
-    dividerColor: scheme.outlineVariant.withValues(alpha: .5),
+    dividerColor: palette.outlineVariant.withValues(alpha: .5),
   );
 }
 
@@ -85,14 +108,23 @@ class ChatAvatar extends StatelessWidget {
         .where((w) => w.isNotEmpty)
         .take(2);
     return ExcludeSemantics(
-      child: CircleAvatar(
-        radius: radius,
-        backgroundColor: shade,
+      child: Container(
+        width: radius * 2,
+        height: radius * 2,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color.lerp(shade, Colors.white, .13)!, shade],
+          ),
+        ),
         child: Text(
           words.map((w) => w.characters.first.toUpperCase()).join(),
           style: TextStyle(
             color: Colors.white,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             fontSize: radius * .77,
           ),
         ),
@@ -105,6 +137,20 @@ class ChatBackdrop extends StatelessWidget {
   final Widget child;
   const ChatBackdrop({super.key, required this.child});
   @override
-  Widget build(BuildContext context) =>
-      ColoredBox(color: Theme.of(context).colorScheme.surface, child: child);
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            colors.surfaceContainerLow,
+            Color.lerp(colors.surfaceContainerLow, colors.primary, .09)!,
+          ],
+        ),
+      ),
+      child: child,
+    );
+  }
 }

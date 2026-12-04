@@ -75,6 +75,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Студия'), findsNothing);
       expect(find.text('Поход выходного дня'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Студия'), findsOneWidget);
       await tester.pumpWidget(
         MaterialApp(
           theme: aegisTheme(brightness),

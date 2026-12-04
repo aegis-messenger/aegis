@@ -81,7 +81,7 @@ bool validRoute(dynamic value) {
 }
 
 const customizationDefaults = <String, dynamic>{
-  'accent': 'Olive',
+  'accent': 'Ocean',
   'messageSize': 16,
   'compact': false,
   'motion': true,

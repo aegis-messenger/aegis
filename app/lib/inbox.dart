@@ -27,6 +27,41 @@ String messageTime(Json? event) {
       : '${two(time.day)}.${two(time.month)}';
 }
 
+DateTime? messageDay(Json event) {
+  final stamp = event['sentAt'];
+  if (stamp is! int || stamp < 0 || stamp > 8640000000000000) return null;
+  final date = DateTime.fromMillisecondsSinceEpoch(stamp);
+  return DateTime(date.year, date.month, date.day);
+}
+
+class ChatDay extends StatelessWidget {
+  final DateTime day;
+  const ChatDay(this.day, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final text = day == today
+        ? context.tr('Today')
+        : day == DateTime(now.year, now.month, now.day - 1)
+        ? context.tr('Yesterday')
+        : MaterialLocalizations.of(context).formatMediumDate(day);
+    final theme = Theme.of(context);
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(text, style: theme.textTheme.labelMedium),
+      ),
+    );
+  }
+}
+
 typedef InboxRow = ({String id, String name, String folder, Json? last});
 
 class Inbox extends StatefulWidget {
@@ -48,7 +83,15 @@ class Inbox extends StatefulWidget {
 }
 
 class _Inbox extends State<Inbox> {
+  final search = TextEditingController();
   String query = '';
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
   String? folder;
   @override
   Widget build(BuildContext context) {
@@ -75,21 +118,39 @@ class _Inbox extends State<Inbox> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
           child: Row(
             children: [
               Expanded(
                 child: TextField(
+                  controller: search,
                   onChanged: (v) =>
                       setState(() => query = v.trim().toLowerCase()),
                   decoration: InputDecoration(
                     hintText: context.tr('Search chats'),
-                    prefixIcon: Icon(Icons.search),
-                    border: InputBorder.none,
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: context.tr('Clear search'),
+                            onPressed: () {
+                              search.clear();
+                              setState(() => query = '');
+                            },
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                    filled: true,
+                    fillColor: colors.surfaceContainer,
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(28),
+                      borderSide: BorderSide.none,
+                    ),
                   ),
                 ),
               ),
-              IconButton(
+              const SizedBox(width: 8),
+              IconButton.filled(
                 tooltip: context.tr('New chat'),
                 onPressed: widget.compose,
                 icon: const Icon(Icons.edit_outlined),
@@ -107,6 +168,11 @@ class _Inbox extends State<Inbox> {
                   Semantics(
                     selected: f == selectedFolder,
                     child: TextButton(
+                      style: TextButton.styleFrom(
+                        backgroundColor: f == selectedFolder
+                            ? colors.primaryContainer
+                            : null,
+                      ),
                       onPressed: () => setState(() => folder = f),
                       child: Text(
                         f ?? context.tr('All chats'),
@@ -117,9 +183,6 @@ class _Inbox extends State<Inbox> {
                           fontWeight: f == selectedFolder
                               ? FontWeight.bold
                               : FontWeight.normal,
-                          decoration: f == selectedFolder
-                              ? TextDecoration.underline
-                              : null,
                         ),
                       ),
                     ),
