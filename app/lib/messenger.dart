@@ -510,8 +510,9 @@ class Messenger {
   Future<String> addFriend(String code) async {
     final peer = (await inspectFriend(code))['account'] as String;
     for (final group in groups.values) {
-      if (directPeer(group) == peer && deviceInChat(group))
+      if (directPeer(group) == peer && deviceInChat(group)) {
         return group['chat'];
+      }
     }
     final pending = state['pendingFriends']?[peer];
     if (pending != null && !groups.containsKey(pending)) return pending;
