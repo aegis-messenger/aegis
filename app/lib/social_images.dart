@@ -103,13 +103,23 @@ String _readQr((int, int, Uint8List) image) {
     final pos = 4 * i;
     pixels[i] = (rgba[pos] << 16) | (rgba[pos + 1] << 8) | rgba[pos + 2];
   }
+  final source = RGBLuminanceSource(width, height, pixels);
+  final bitmap = BinaryBitmap(HybridBinarizer(source));
+  final reader = QRCodeReader();
   try {
-    final source = RGBLuminanceSource(width, height, pixels);
-    return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text;
+    return reader.decode(bitmap).text;
   } on ReaderException {
-    throw const FormatException(
-      'QR code unreadable. Include the whole square in the photo or open the original PNG.',
-    );
+    // Exported PNGs have a square grid and an intact quiet zone.
+    // Sample that grid directly when photographic detection misses a finder.
+    try {
+      return reader
+          .decode(bitmap, hints: DecodeHints()..put(DecodeHintType.pureBarcode))
+          .text;
+    } on ReaderException {
+      throw const FormatException(
+        'QR code unreadable. Include the whole square in the photo or open the original PNG.',
+      );
+    }
   }
 }
 

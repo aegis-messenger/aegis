@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:aegis/friend_card.dart';
 import 'package:aegis/protocol.dart';
@@ -14,12 +15,14 @@ void main() {
     tester,
   ) async {
     await tester.runAsync(() async {
+      // This invitation misses the photographic detector on an unrotated PNG.
+      final random = Random(27);
       final card = [
         network,
         '1a' * 32,
         '2b' * 32,
         '3c' * 32,
-        base64Encode(randomBytes(540)),
+        base64Encode(List.generate(540, (_) => random.nextInt(256))),
         '4d' * 64,
       ];
       final invite = base64UrlEncode(utf8.encode(jsonEncode(card)));

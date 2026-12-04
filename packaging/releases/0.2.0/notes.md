@@ -1,5 +1,6 @@
 Aegis 0.2.0 is a test-network messenger prototype for verifiable chat and media recovery. A synchronized second archive can serve confirmed history after the first archive shuts down. Recovery requires the 24 words. Resuming an existing MLS chat from a fresh device requires admission by the creator’s active device.
 
+- Dense invitation PNGs use direct grid decoding when the photographic QR detector misses the exported image.
 - A restored device can open a fresh direct chat with the same contact using a new QR invitation while retaining its old history.
 - Link a miner in Profile → Wallet to receive future block rewards.
 - Settings → Updates can check GitHub daily and download verified builds through the configured network route. On Linux and Windows, restart to activate. Android requires system installation approval. On macOS open the downloaded bundle. iOS requires developer signing.
