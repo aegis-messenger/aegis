@@ -1,12 +1,14 @@
-# Aegis 0.2.0
+# Aegis 0.2.1
 
 English · [Русский](README.ru.md)
 
 Aegis is a prototype messenger for verifiable history recovery. With your 24 words and a second synchronized archive, you can recover confirmed chats and media after the original archive goes offline. Independent nodes store encrypted messages and media chunks directly in blocks. The client downloads headers, checks inclusion and signatures, and retrieves media on demand. Profiles, messages and media are free to publish and retrieve at zero balance. Upgrade the node and client together. Version 2 blocks preserve historical balances and use the existing archive and recovery words.
 
-## Download 0.2.0
+**0.2.1.** Update archive nodes first. Clients use the WebSocket endpoint `/ws` for all archive reads and writes, including Tor routes. Reverse proxies must forward WebSocket upgrades. Existing REST endpoints remain available. In Contacts, find a confirmed @username and send a request. The recipient accepts it in Contacts. Opening this version registers the contact encryption key for existing usernames. Settings → App lock enables a local PIN and optional biometric unlock on supported devices.
 
-Download the Android APK, desktop client for your platform, or standalone archive node from [GitHub Releases](https://github.com/aegis-messenger/aegis/releases/tag/v0.2.0). The APK supports ARM64 and x86-64. Keep your recovery words when updating. Preview APKs signed by another machine have a different certificate. The iOS device bundle requires signing in Xcode. The macOS app has no Developer ID notarization. Verify a download against `SHA256SUMS`.
+## Download 0.2.1
+
+Download the Android APK, desktop client for your platform, or standalone archive node from [GitHub Releases](https://github.com/aegis-messenger/aegis/releases/tag/v0.2.1). The APK supports ARM64 and x86-64. Keep your recovery words when updating. Preview APKs signed by another machine have a different certificate. The iOS device bundle requires signing in Xcode. The macOS app has no Developer ID notarization. Verify a download against `SHA256SUMS`.
 
 **Updates.** In Settings → Updates you can enable daily downloads from GitHub using the configured connection. The client verifies the package SHA-256. Restart on Linux or Windows to activate. Android opens the system installer. On macOS extract and replace the app. iOS requires manual signing. Android 0.1.0 used a temporary CI key. Save your words and sync pending messages before switching keys.
 
@@ -15,7 +17,7 @@ Download the Android APK, desktop client for your platform, or standalone archiv
 Run this command on a Linux host with Bash, curl, flock, Python 3.10+ with venv and systemd. The installer uses sudo for system installation.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/aegis-messenger/aegis/v0.2.0/install.sh) --ref v0.2.0
+bash <(curl -fsSL https://raw.githubusercontent.com/aegis-messenger/aegis/v0.2.1/install.sh) --ref v0.2.1
 ```
 
 The service starts on `127.0.0.1:8787`. Check it with `curl -fsS http://127.0.0.1:8787/info` or `systemctl status aegis-node`. Edit `/etc/default/aegis-node` to configure the listen address, port and peers, then run `sudo systemctl restart aegis-node`. Rerunning the installer retains the ledger and miner key in `/var/lib/aegis-node` and preserves your configuration. To install without a service, append `--standalone "$HOME/aegis-node"`. Use `--ref COMMIT` to install a specific source revision.

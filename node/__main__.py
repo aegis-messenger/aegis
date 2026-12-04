@@ -88,7 +88,7 @@ class API(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass  # Avoid a persistent log of clients and requested records.
 
-    def reply(self, value, status=200):
+    def response(self, value, status=200):
         body = encode(value)
         with LOCK:
             server = self.server
@@ -98,57 +98,120 @@ class API(BaseHTTPRequestHandler):
                 status, body = 429, b'{"error":"hourly bandwidth budget reached"}'
             else:
                 server.sent += len(body)
+        return status, body
+
+    def reply(self, value, status=200):
+        status, body = self.response(value, status)
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
-        route = self.path.strip("/").split("/")
+    def read_route(self, path):
+        route = path.strip("/").split("/")
         chain = self.server.chain
-        try:
+        with LOCK:
+            if route == ["info"]:
+                result = {"network": "aegis-lab-1", "blockVersion": FREE_PUBLICATION_VERSION, "height": len(chain.headers), "miner": chain.miner, "rewardAddress": chain.reward_address, "tip": chain.tip}
+            elif len(route) == 2 and route[0] == "headers":
+                start = int(route[1])
+                require(start >= 1, "invalid height")
+                result = chain.headers[start-1:start-1+PAGE]
+            elif len(route) == 2 and route[0] == "block":
+                result = chain.block(int(route[1]))
+            elif len(route)==2 and route[0]=="relay" and HEX.fullmatch(route[1]):
+                now = time.monotonic()
+                result = [tx for expires,tx in self.server.relay.values()
+                          if expires>now and tx[4]==route[1] and digest(tx) not in chain.state.seen][-4:]
+            elif len(route) == 2 and route[0] == "balance" and HEX.fullmatch(route[1]):
+                result = chain.state.balances[route[1]]
+            else:
+                raise ValueError("unknown route")
+        return result
+
+    def write_route(self, path, tx):
+        require(path in {"/submit", "/relay"}, "unknown route")
+        require(tx != EMPTY, "local mining only")
+        if path == "/relay":
+            require(len(encode(tx))<60000 and isinstance(tx,list) and len(tx)==7 and tx[1]=="put","invalid relay envelope")
             with LOCK:
-                if route == ["info"]:
-                    result = {"network": "aegis-lab-1", "blockVersion": FREE_PUBLICATION_VERSION, "height": len(chain.headers), "miner": chain.miner, "rewardAddress": chain.reward_address, "tip": chain.tip}
-                elif len(route) == 2 and route[0] == "headers":
-                    start = int(route[1])
-                    require(start >= 1, "invalid height")
-                    result = chain.headers[start-1:start-1+PAGE]
-                elif len(route) == 2 and route[0] == "block":
-                    result = chain.block(int(route[1]))
-                elif len(route)==2 and route[0]=="relay" and HEX.fullmatch(route[1]):
-                    now = time.monotonic()
-                    result = [tx for expires,tx in self.server.relay.values()
-                              if expires>now and tx[4]==route[1] and digest(tx) not in chain.state.seen][-4:]
-                elif len(route) == 2 and route[0] == "balance" and HEX.fullmatch(route[1]):
-                    result = chain.state.balances[route[1]]
-                else:
-                    raise ValueError("unknown route")
-            self.reply(result)
+                chain=self.server.chain
+                chain.state.effects(tx,chain.reward_address)
+                while len(self.server.relay)>=256:
+                    self.server.relay.pop(next(iter(self.server.relay)))
+                self.server.relay[digest(tx)]=(time.monotonic()+120,tx)
+            return {"id":digest(tx)}
+        else:
+            return {"id": self.server.chain.mine(tx)}
+
+    def do_GET(self):
+        if self.path == "/ws":
+            self.websocket()
+            return
+        try:
+            self.reply(self.read_route(self.path))
         except (ValueError, TypeError) as exc:
             self.reply({"error": str(exc)}, 400)
 
     def do_POST(self):
         try:
-            require(self.path in {"/submit","/relay"}, "unknown route")
             length = int(self.headers.get("Content-Length", "0"))
             require(0 < length <= LIMIT, "bad request size")
-            tx = json.loads(self.rfile.read(length))
-            require(tx != EMPTY, "local mining only")
-            if self.path == "/relay":
-                require(len(encode(tx))<60000 and isinstance(tx,list) and len(tx)==7 and tx[1]=="put","invalid relay envelope")
-                with LOCK:
-                    chain=self.server.chain
-                    chain.state.effects(tx,chain.reward_address)
-                    while len(self.server.relay)>=256:
-                        self.server.relay.pop(next(iter(self.server.relay)))
-                    self.server.relay[digest(tx)]=(time.monotonic()+120,tx)
-                self.reply({"id":digest(tx)})
-            else:
-                self.reply({"id": self.server.chain.mine(tx)})
+            self.reply(self.write_route(self.path, json.loads(self.rfile.read(length))))
         except (ValueError, TypeError, RecursionError, IndexError, KeyError) as exc:
             self.reply({"error": str(exc)}, 400)
+
+    def websocket(self):
+        from wsproto import WSConnection, ConnectionType
+        from wsproto.events import AcceptConnection, CloseConnection, Ping, TextMessage, BytesMessage
+        from wsproto.utilities import LocalProtocolError, RemoteProtocolError
+        ws = WSConnection(ConnectionType.SERVER)
+        self.close_connection = True
+        try:
+            headers = [(k.encode("ascii"), v.encode("latin-1")) for k, v in self.headers.items()]
+            ws.initiate_upgrade_connection(headers, "/ws")
+            list(ws.events())
+            self.wfile.write(ws.send(AcceptConnection()))
+        except (ValueError, LocalProtocolError, RemoteProtocolError):
+            self.reply({"error": "WebSocket upgrade required"}, 400)
+            return
+        self.connection.settimeout(45)
+        parts = bytearray()
+        try:
+            while data := self.rfile.read1(16384):
+                ws.receive_data(data)
+                for event in ws.events():
+                    if isinstance(event, CloseConnection):
+                        self.wfile.write(ws.send(event.response()))
+                        return
+                    if isinstance(event, Ping):
+                        self.wfile.write(ws.send(event.response()))
+                    if isinstance(event, BytesMessage):
+                        self.wfile.write(ws.send(CloseConnection(code=1003, reason="JSON text required")))
+                        return
+                    if isinstance(event, TextMessage):
+                        parts.extend(event.data.encode("utf-8"))
+                        if len(parts) > LIMIT + 256:
+                            self.wfile.write(ws.send(CloseConnection(code=1009, reason="Request too large")))
+                            return
+                        if event.message_finished:
+                            request_id = None
+                            try:
+                                req = json.loads(parts)
+                                require(isinstance(req, dict) and type(req.get("id")) is int, "invalid request")
+                                request_id = req["id"]
+                                path = req["path"]
+                                require(isinstance(path, str) and len(path) <= 128, "invalid path")
+                                value = self.write_route(path, req["body"]) if "body" in req else self.read_route(path)
+                                status, body = self.response(value)
+                            except (ValueError, TypeError, RecursionError, IndexError, KeyError) as exc:
+                                status, body = self.response({"error": str(exc)}, 400)
+                            parts.clear()
+                            reply = encode({"id": request_id, "status": status, "data": json.loads(body)})
+                            self.wfile.write(ws.send(TextMessage(data=reply.decode())))
+        except (OSError, LocalProtocolError, RemoteProtocolError):
+            return
 
 
 def main():

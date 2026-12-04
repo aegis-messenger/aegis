@@ -66,6 +66,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+    <key>NSFaceIDUsageDescription</key><string>Unlock Aegis when biometric app lock is enabled.</string>
     <key>NSMicrophoneUsageDescription</key><string>Record a voice message when you choose the microphone.</string>
     <key>NSCameraUsageDescription</key><string>Take video notes and scan friend QR codes.</string>
     <key>NSPhotoLibraryUsageDescription</key><string>Choose an image or video to send.</string>

@@ -349,6 +349,27 @@ Future<void> main() async {
           await balanceOf(reopened, mirror) == 0,
       'public profile lookup',
     );
+    final contactSender = await device(newPhrase(), 'username-sender');
+    contactSender.net.peers = [mirror];
+    await contactSender.requestContact('@AEGIS_TEST', reopened.account.address);
+    await reopened.sync();
+    final pending = reopened.contactRequests.singleWhere(
+      (e) => e['from'] == contactSender.account.address,
+    );
+    final direct = await reopened.acceptContact(pending);
+    await contactSender.sync();
+    await contactSender.send(
+      contactSender.groups[direct]!,
+      'text',
+      'Added by username',
+    );
+    await contactSender.sync();
+    await reopened.sync();
+    check(
+      reopened.history(direct).last['body'] == 'Added by username' &&
+          reopened.contactRequests.isEmpty,
+      'username contact handshake failed',
+    );
     bool taken = false;
     try {
       await alice.publishProfile('Другой участник', 'aegis_test');

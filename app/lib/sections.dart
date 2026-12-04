@@ -202,6 +202,7 @@ class AccountSection extends StatelessWidget {
             'sessions',
             subtitle: context.tr('Devices on this account'),
           ),
+          tile(Icons.lock_outline, context.tr('App lock'), 'appLock'),
           tile(Icons.restore, context.tr('Recovery node'), 'bootstrap'),
           tile(
             Icons.language,
@@ -264,7 +265,36 @@ class AccountSection extends StatelessWidget {
           tile(Icons.search, context.tr('Find by @username'), 'lookup'),
           tile(Icons.person_add_alt, context.tr('My invitation'), 'invite'),
         ]);
-        if (contacts.isEmpty) {
+        for (final request in m.contactRequests) {
+          content.add(
+            ListTile(
+              title: Text(
+                m.profiles[request['from']]?.label ?? request['from'],
+              ),
+              subtitle: Text(context.tr('Contact request')),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: context.tr('Decline'),
+                    icon: const Icon(Icons.close),
+                    onPressed: action == null
+                        ? null
+                        : () => action!("decline:${request['tx']}"),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Accept'),
+                    icon: const Icon(Icons.check),
+                    onPressed: action == null
+                        ? null
+                        : () => action!("accept:${request['tx']}"),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        if (contacts.isEmpty && m.contactRequests.isEmpty) {
           content.add(
             Center(
               child: Text(context.tr('Members of your chats will appear here')),

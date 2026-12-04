@@ -1,6 +1,7 @@
 import 'l10n.dart';
 import 'recovery_page.dart';
 import 'release_update.dart';
+import 'app_lock.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -139,6 +140,7 @@ class _AegisApp extends State<AegisApp> {
     theme: aegisTheme(Brightness.light, accent),
     darkTheme: aegisTheme(Brightness.dark, accent),
     themeMode: mode,
+    builder: (_, child) => AppLock(child: child!),
     home: Shell(
       accent: accent,
       onAccent: (v) => setState(() => accent = v),
@@ -782,6 +784,19 @@ class _Shell extends State<Shell> {
 
   Future<void> accountMenu(String action) async {
     final m = model!;
+    if (action.startsWith('accept:') || action.startsWith('decline:')) {
+      final tx = action.split(':').last;
+      final request = m.contactRequests.where((e) => e['tx'] == tx).firstOrNull;
+      if (request == null) return;
+      if (action.startsWith('accept:')) {
+        selected = await m.acceptContact(request);
+        section = Section.chats;
+      } else {
+        (m.state['ignoredRequests'] ??= []).add(tx);
+        await m.save();
+      }
+      return;
+    }
     switch (action) {
       case 'rename':
         final old = m.profiles[m.account.address];
@@ -807,7 +822,34 @@ class _Shell extends State<Shell> {
         await m.sync();
         final found = m.addressFor(query);
         if (found == null) throw const FormatException('Username not found');
-        await display(m.profiles[found]!.label, found);
+        if (!mounted) return;
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(m.profiles[found]!.label),
+            content: SelectableText(found),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(ctx.tr('Cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(ctx.tr('Add contact')),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true) return;
+        final chat = await m.requestContact(query, found);
+        if (chat != null) {
+          selected = chat;
+          section = Section.chats;
+        } else if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.tr('Contact request sent'))),
+          );
+        }
       case 'bootstrap':
         await networkSettings(bootstrap: true);
       case 'language':
@@ -875,6 +917,8 @@ class _Shell extends State<Shell> {
         await m.sync(reportTransfer: id(transfer));
       case 'nodes':
         await networkSettings();
+      case 'appLock':
+        await openPage<void>((_) => const LockSettings());
       case 'updates':
         final enabled = await vault.read(key: 'aegis.autoUpdates') == 'on';
         if (!mounted) return;

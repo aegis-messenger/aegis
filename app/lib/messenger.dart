@@ -270,6 +270,120 @@ class Messenger {
         ?.key;
   }
 
+  String _contactTopic(String address) => id([network, 'contact-key', address]);
+
+  Future<(String, String)?> _contactKey(String address) async {
+    final topic = _contactTopic(address);
+    for (final header in net.headers.reversed.where((h) => h[4] == topic)) {
+      final tx = await net.read(header[3]);
+      if (tx[2] == address &&
+          tx[5] is String &&
+          (tx[5] as String).length == 44) {
+        final bytes = base64Decode(tx[5]);
+        if (bytes.length == 32) return (hex(bytes), header[3] as String);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _ensureContactKey() async {
+    final username = profiles[account.address]?.username;
+    if (username == null ||
+        username.isEmpty ||
+        net.heights.containsKey(state['contactKeyId'])) {
+      return;
+    }
+    final existing = await _contactKey(account.address);
+    if (existing?.$1 == account.archiveKey) {
+      state['contactKeyId'] = existing!.$2;
+      return;
+    }
+    final tx = await account.put(
+      _contactTopic(account.address),
+      unhex(account.archiveKey),
+    );
+    await net.publish(tx);
+    state['contactKeyId'] = id(tx);
+    await net.refresh();
+    state['headers'] = net.headers;
+  }
+
+  Iterable<Json> get contactRequests {
+    final peers = groups.values.where(deviceInChat).map(directPeer).toSet();
+    final ignored = (state['ignoredRequests'] as List? ?? []).toSet();
+    return events.where(
+      (e) =>
+          e['type'] == 'contactRequest' &&
+          e['chat'] == account.address &&
+          e['from'] != account.address &&
+          !peers.contains(e['from']) &&
+          !ignored.contains(e['tx']),
+    );
+  }
+
+  Future<String?> requestContact(
+    String username,
+    String expectedAddress,
+  ) async {
+    await sync();
+    final peer = addressFor(username);
+    if (peer == null || peer != expectedAddress) {
+      throw const FormatException('Username changed');
+    }
+    if (peer == account.address) {
+      throw const FormatException('This is your own account');
+    }
+    if ((state['blocked'] as List).contains(peer)) {
+      throw const FormatException('This account is blocked');
+    }
+    for (final group in groups.values) {
+      if (directPeer(group) == peer && deviceInChat(group)) {
+        return group['chat'];
+      }
+    }
+    for (final request in contactRequests) {
+      if (request['from'] == peer) return acceptContact(request);
+    }
+    if (events.any(
+      (e) =>
+          e['type'] == 'contactRequest' &&
+          e['from'] == account.address &&
+          e['issuer'] == state['device'] &&
+          e['chat'] == peer,
+    )) {
+      return null;
+    }
+    final key = await _contactKey(peer);
+    if (key == null) {
+      throw const FormatException(
+        'This contact needs to open Aegis 0.2.1 or later',
+      );
+    }
+    final code = friendCode(await invite());
+    await enqueue(
+      await envelopes(
+        {'type': 'contactRequest', 'chat': peer, 'code': code},
+        [
+          me,
+          {'account': peer, 'archive': key.$1},
+        ],
+      ),
+    );
+    await sync();
+    return null;
+  }
+
+  Future<String> acceptContact(Json request) async {
+    final code = request['code'] as String;
+    if ((await inspectFriend(code))['account'] != request['from'] ||
+        request['chat'] != account.address) {
+      throw const FormatException('Invalid invitation signature');
+    }
+    final chat = await addFriend(code);
+    await sync();
+    return chat;
+  }
+
   Future<void> publishProfile(String name, String username) async {
     final profile = PublicProfile.create(username, name);
     await net.refresh();
@@ -286,6 +400,7 @@ class Messenger {
     await loadProfiles();
     state['headers'] = net.headers;
     await save();
+    await _ensureContactKey();
     if (!net.heights.containsKey(id(tx))) {
       throw StateError('The node has not confirmed the profile yet');
     }
@@ -811,6 +926,11 @@ class Messenger {
 
   Future<bool> verifyEvent(Json event) async {
     if (!validEvent(event) || !await verifyArchiveEvent(event)) return false;
+    if (event['type'] == 'contactRequest') {
+      final card = await contact(invitationFromCode(event['code']));
+      return card['account'] == event['from'] &&
+          card['device'] == event['issuer'];
+    }
     if (event['type'] != 'group' || event['direct'] != true) return true;
     final code = event['friendCode'];
     if (code is! String) return false;
@@ -824,6 +944,11 @@ class Messenger {
   bool validEvent(Json e) {
     bool key(dynamic v) => v is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(v);
     if (!key(e['chat']) || !key(e['issuer'])) return false;
+    if (e['type'] == 'contactRequest') {
+      return (e['chat'] == account.address || e['from'] == account.address) &&
+          e['code'] is String &&
+          e['code'].length <= 2000;
+    }
     if (e['type'] == 'session') {
       return e['from'] == account.address &&
           e['chat'] == account.address &&
@@ -1005,6 +1130,7 @@ class Messenger {
       }
     }
     applyPreferences();
+    await _ensureContactKey();
     await save();
     if (publishError != null) throw publishError;
   }

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:socks5_proxy/socks_client.dart';
 
+import 'archive_socket.dart';
 import 'protocol.dart';
 import 'node_directory.dart';
 import 'localized_issue.dart';
@@ -61,7 +62,7 @@ class ArchiveNet {
 
   ArchiveNet(this.peers, {this.torPort = 0});
 
-  Future<dynamic> request(String base, String path, [Object? post]) async {
+  HttpClient _client(String base) {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     client.findProxy = (_) => 'DIRECT';
     if (torPort == 0 && discovered.contains(base) && !peers.contains(base)) {
@@ -85,21 +86,57 @@ class ArchiveNet {
         ProxySettings(InternetAddress.loopbackIPv4, torPort),
       ]);
     }
+    return client;
+  }
+
+  final _sockets = <(String, int, bool), Future<ArchiveSocket>>{};
+
+  Future<dynamic> request(String base, String path, [Object? post]) async {
+    final url = Uri.parse(base).resolve(path);
+    if (url.toString() == directoryUrl ||
+        (base == 'https://api.github.com' &&
+            path == '/repos/aegis-messenger/aegis/releases/latest')) {
+      return _externalJson(base, url);
+    }
+    if (!['http', 'https'].contains(url.scheme) || url.host.isEmpty) {
+      throw const FormatException('Invalid node address');
+    }
+    final key = (
+      base,
+      torPort,
+      discovered.contains(base) && !peers.contains(base),
+    );
+    final connection = _sockets.putIfAbsent(key, () async {
+      final client = _client(base);
+      try {
+        final uri = url.replace(
+          scheme: url.scheme == 'https' ? 'wss' : 'ws',
+          path: '/ws',
+        );
+        final ws = await WebSocket.connect(
+          uri.toString(),
+          customClient: client,
+          compression: CompressionOptions.compressionOff,
+        ).timeout(const Duration(seconds: 8));
+        return ArchiveSocket(ws, client, () => _sockets.remove(key));
+      } catch (_) {
+        client.close(force: true);
+        _sockets.remove(key);
+        rethrow;
+      }
+    });
+    final socket = await connection;
+    return socket.request(path, post);
+  }
+
+  Future<dynamic> _externalJson(String base, Uri uri) async {
+    final client = _client(base);
     try {
-      final uri = Uri.parse(base).resolve(path);
       if (!['http', 'https'].contains(uri.scheme) || uri.host.isEmpty) {
         throw const FormatException('Invalid node address');
       }
-      final req = await client
-          .openUrl(post == null ? 'GET' : 'POST', uri)
-          .timeout(const Duration(seconds: 8));
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 8));
       req.followRedirects = false;
-      if (post != null) {
-        req.headers.contentType = ContentType.json;
-        final bytes = utf8.encode(jsonEncode(post));
-        req.contentLength = bytes.length;
-        req.add(bytes);
-      }
       final res = await req.close().timeout(const Duration(seconds: 12));
       final bytes = <int>[];
       await for (final part in res.timeout(const Duration(seconds: 8))) {
