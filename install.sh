@@ -26,7 +26,7 @@ if ! $standalone; then
   if ((EUID != 0)); then
     # A process-substitution descriptor is not preserved by sudo.
     if [[ ${BASH_SOURCE[0]} == /dev/fd/* || ${BASH_SOURCE[0]} == /proc/*/fd/* ]]; then
-      curl --proto '=https' -fsSL "https://raw.githubusercontent.com/dr-lexus-dr/aegis/$ref/install.sh" -o "$work/install.sh"
+      curl --proto '=https' -fsSL "https://raw.githubusercontent.com/aegis-messenger/aegis/$ref/install.sh" -o "$work/install.sh"
     else
       cp -- "${BASH_SOURCE[0]}" "$work/install.sh"
     fi
@@ -51,7 +51,7 @@ exec 9>"$prefix/.install.lock"
 flock -w 120 9 || { echo "Another Aegis installation is in progress." >&2; exit 1; }
 
 curl --proto '=https' -fLsS --retry 3 --connect-timeout 10 --max-time 120 \
-  "https://codeload.github.com/dr-lexus-dr/aegis/tar.gz/$ref" -o "$work/source.tar.gz"
+  "https://codeload.github.com/aegis-messenger/aegis/tar.gz/$ref" -o "$work/source.tar.gz"
 
 # Copy exactly the node, its packaging metadata and its service configuration.
 python3 - "$work" <<'PY'

@@ -76,6 +76,7 @@ Future<void> main() async {
       'expected unfunded chat participants',
     );
     await alice.sync();
+    final firstMessageTimer = Stopwatch()..start();
     final qr = friendCode(await bob.invite());
     check(
       (await alice.inspectFriend(qr))['account'] == bob.account.address,
@@ -114,6 +115,7 @@ Future<void> main() async {
       preview.history(chat).single['height'] == null,
       'provisional delivery',
     );
+    firstMessageTimer.stop();
     final file = File('${dir.path}/clip.mp4');
     final clip = await Process.run('ffmpeg', [
       '-hide_banner',
@@ -273,6 +275,12 @@ Future<void> main() async {
     await restored.send(restored.groups[chat]!, 'text', 'Новое устройство');
     await restored.sync();
     await alice.sync();
+    check(
+      alice
+          .history(chat)
+          .any((e) => e['body'] == 'Новое устройство' && e['height'] != null),
+      'restored message missing at recipient',
+    );
     await bob.sync();
     await alice.membership(
       alice.groups[chat]!,
@@ -475,6 +483,7 @@ Future<void> main() async {
     stdout.writeln(
       jsonEncode({
         'verified': 'offline MLS, archive failover, seed recovery, media decode, corrupt block rejection, zero-balance profile and messaging, device add/revoke, outbox restart, unconfirmed relay, QR friendship, stickers, SOCKS routing, public username ownership, numbered phrase recovery, archived language, recovered appearance and discovery preferences, signed device sessions, encrypted account settings recovery, client reorg',
+        'qrToFirstRelayMessageMs': firstMessageTimer.elapsedMilliseconds,
         'videoBytes': bytes.length,
         'chunks': chunks.length,
         'retrievalFee': retrieval,

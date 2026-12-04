@@ -265,6 +265,38 @@ class _WalletState extends State<WalletPage> {
             ],
           ),
           const SizedBox(height: 24),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            leading: const Icon(Icons.memory),
+            title: Text(context.tr('Link a miner')),
+            children: [
+              Text(
+                context.tr(
+                  'On the miner, set this line in /etc/default/aegis-node and restart the service. New block rewards will go to this wallet.',
+                ),
+              ),
+              SelectableText('AEGIS_REWARD_ADDRESS=$address'),
+              TextButton.icon(
+                icon: const Icon(Icons.copy),
+                label: Text(context.tr('Copy miner setting')),
+                onPressed: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: 'AEGIS_REWARD_ADDRESS=$address'),
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(context.tr('Copied'))),
+                    );
+                  }
+                },
+              ),
+              Text(
+                context.tr(
+                  'For a standalone miner, add --reward-address followed by your wallet address at startup.',
+                ),
+              ),
+            ],
+          ),
           Text(context.tr('How to earn test coins'), style: t.titleLarge),
           for (final entry in const [
             (

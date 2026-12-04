@@ -1,5 +1,6 @@
 import 'l10n.dart';
 import 'recovery_page.dart';
+import 'release_update.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -36,8 +37,21 @@ import 'bridge.dart';
 import 'messenger.dart';
 import 'protocol.dart';
 
-void main() {
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (managedDesktop) {
+    try {
+      final support = await getApplicationSupportDirectory();
+      if (await launchInstalledUpdate(
+        Directory('${support.path}/updates'),
+        arguments,
+      )) {
+        exit(0);
+      }
+    } on Exception {
+      // The bundled client can still run when user storage is unavailable.
+    }
+  }
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
       'OpenMLS',
@@ -275,10 +289,13 @@ class _Shell extends State<Shell> {
     directoryTimer?.cancel();
     final active = model!;
     unawaited(updateDirectory(active));
-    directoryTimer = Timer.periodic(
-      directoryInterval,
-      (_) => unawaited(updateDirectory(active, force: true)),
-    );
+    if (assetName(clientVersion) != null)
+      unawaited(checkUpdate(active, automatic: true));
+    directoryTimer = Timer.periodic(directoryInterval, (_) {
+      unawaited(updateDirectory(active, force: true));
+      if (assetName(clientVersion) != null)
+        unawaited(checkUpdate(active, automatic: true));
+    });
   }
 
   Future<void> updateDirectory(Messenger m, {bool force = false}) async {
@@ -660,6 +677,104 @@ class _Shell extends State<Shell> {
     widget.onLanguage(value);
   }
 
+  DateTime? lastUpdateCheck;
+  bool checkingUpdate = false;
+  Future<void> checkUpdate(Messenger active, {bool automatic = false}) async {
+    if (checkingUpdate || !identical(active, model)) return;
+    checkingUpdate = true;
+    Directory? temporary;
+    try {
+      if (automatic) {
+        if (await vault.read(key: 'aegis.autoUpdates') != 'on') return;
+        if (lastUpdateCheck != null &&
+            DateTime.now().difference(lastUpdateCheck!) <
+                const Duration(hours: 24)) {
+          return;
+        }
+        lastUpdateCheck = DateTime.now();
+      }
+      final update = await ReleaseUpdate.check(active.net);
+      if (!mounted || !identical(active, model)) return;
+      if (update == null) {
+        if (!automatic) {
+          await display(
+            context.tr('Updates'),
+            context.tr('This version is up to date'),
+            copy: false,
+          );
+        }
+        return;
+      }
+      final support = await getApplicationSupportDirectory();
+      final root = Directory('${support.path}/updates');
+      final installed = desktopExecutable(
+        Directory('${root.path}/${update.tag}'),
+      );
+      if (!managedDesktop || !await installed.exists()) {
+        temporary = await (await getTemporaryDirectory()).createTemp(
+          'aegis-update-',
+        );
+        final file = await update.download(temporary, active.net.torPort);
+        if (!mounted || !identical(active, model)) return;
+        if (managedDesktop) {
+          await stageDesktop(file, root, update.tag);
+        } else {
+          // Keep the verified file available while the system installer reads it.
+          final cache = Directory(
+            '${(await getTemporaryDirectory()).path}/aegis-releases/${update.tag}',
+          );
+          await cache.create(recursive: true);
+          final saved = await file.rename('${cache.path}/${update.name}');
+          if (!mounted) return;
+          final install = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text('Aegis ${update.tag}'),
+              content: Text(ctx.tr('Update downloaded and verified')),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(ctx.tr('Later')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(ctx.tr('Open update')),
+                ),
+              ],
+            ),
+          );
+          if (install == true) {
+            final opened = await OpenFilex.open(saved.path);
+            if (opened.type != ResultType.done) {
+              throw StateError(opened.message);
+            }
+          }
+          return;
+        }
+      }
+      if (mounted) {
+        await display(
+          'Aegis ${update.tag}',
+          context.tr('Restart Aegis to use the update'),
+          copy: false,
+        );
+      }
+    } catch (e) {
+      if (!automatic && mounted) {
+        await display(
+          context.tr('Updates'),
+          context.describeError(e),
+          copy: false,
+        );
+      }
+    } finally {
+      checkingUpdate = false;
+      if (temporary != null && await temporary.exists()) {
+        await temporary.delete(recursive: true);
+      }
+    }
+  }
+
   Future<void> accountMenu(String action) async {
     final m = model!;
     switch (action) {
@@ -755,6 +870,35 @@ class _Shell extends State<Shell> {
         await m.sync(reportTransfer: id(transfer));
       case 'nodes':
         await networkSettings();
+      case 'updates':
+        final enabled = await vault.read(key: 'aegis.autoUpdates') == 'on';
+        if (!mounted) return;
+        final action = await showDialog<String>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: Text('${ctx.tr('Updates')} · $clientVersion'),
+            children: [
+              SwitchListTile(
+                value: enabled,
+                title: Text(ctx.tr('Automatically download updates')),
+                onChanged: (_) => Navigator.pop(ctx, 'toggle'),
+              ),
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, 'check'),
+                child: Text(ctx.tr('Check for updates')),
+              ),
+            ],
+          ),
+        );
+        if (action == 'toggle') {
+          await vault.write(
+            key: 'aegis.autoUpdates',
+            value: enabled ? 'off' : 'on',
+          );
+        }
+        if (action == 'check' || (action == 'toggle' && !enabled)) {
+          await checkUpdate(m);
+        }
       case 'licenses':
         showLicensePage(context: context, applicationName: 'Aegis');
       case 'block':

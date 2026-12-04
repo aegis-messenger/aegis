@@ -39,6 +39,20 @@ class LedgerChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"insufficient"):
             chain.mine(signed(self.keys[1],"pay",self.c,"46"))
 
+    def test_linked_reward_address_survives_replay_and_unlink(self):
+        self.chain.mine(EMPTY)
+        path = self.chain.path
+        linked = Ledger(path, self.a, reward_address=self.b)
+        self.addCleanup(linked.db.close)
+        linked.mine(signed(self.keys[0], "pay", self.c, "45"))
+        self.assertEqual(linked.headers[-1][5], self.b)
+        unlinked = Ledger(path, self.a)
+        self.addCleanup(unlinked.db.close)
+        unlinked.mine(EMPTY)
+        self.assertEqual(unlinked.state.balances[self.a], 2 * REWARD - 45)
+        self.assertEqual(unlinked.state.balances[self.b], REWARD)
+        self.assertEqual(unlinked.state.balances[self.c], 45)
+
     def test_atomic_reorg_and_restart(self):
         self.chain.mine(EMPTY)
         other=self.make("alternate",self.b)
