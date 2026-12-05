@@ -11,14 +11,29 @@ class ArchiveSocket {
   int sequence = 0;
   bool closed = false;
   Timer? idle;
-  ArchiveSocket(this.socket, this.client, this.disconnected, this.changed) {
+  final bool Function()? retain;
+  ArchiveSocket(
+    this.socket,
+    this.client,
+    this.disconnected,
+    this.changed, {
+    this.retain,
+  }) {
     socket.listen(_receive, onDone: close, onError: (Object _) => close());
     _idle();
   }
 
   void _idle() {
     idle?.cancel();
-    if (pending.isEmpty) idle = Timer(const Duration(seconds: 20), close);
+    if (pending.isEmpty) {
+      idle = Timer(const Duration(seconds: 20), () {
+        if (retain?.call() == true) {
+          _idle();
+        } else {
+          close();
+        }
+      });
+    }
   }
 
   void _receive(dynamic frame) {

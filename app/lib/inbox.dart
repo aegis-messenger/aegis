@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'android_design.dart';
 import 'l10n.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,9 +11,15 @@ import 'protocol.dart';
 
 String messagePreview(BuildContext context, Json? event) =>
     switch (event?['type']) {
+      'video' => context.tr('Video'),
       'circle' => context.tr('Video note'),
       'voice' => context.tr('Voice message'),
-      'gif' => 'GIF',
+      'gif' =>
+        event?['photo'] != null
+            ? ((event?['caption'] ?? '').isNotEmpty
+                  ? event!['caption'] as String
+                  : context.tr('Photo'))
+            : 'GIF',
       'sticker' => context.tr(stickerPack[event?['body']] ?? 'Sticker'),
       'text' => event!['body'] as String,
       _ => context.tr('No messages yet'),
@@ -65,7 +74,11 @@ class ChatDay extends StatelessWidget {
 typedef InboxRow = ({String id, String name, String folder, Json? last});
 
 class Inbox extends StatefulWidget {
+  final Set<String> pins;
+  final Map<String, int> counts;
+  final Map<String, String> drafts;
   final List<InboxRow> rows;
+  final ValueChanged<Set<String>>? markRead;
   final bool compact;
   final String? selected;
   final VoidCallback? compose;
@@ -73,6 +86,10 @@ class Inbox extends StatefulWidget {
   const Inbox({
     super.key,
     required this.rows,
+    this.markRead,
+    this.pins = const {},
+    this.counts = const {},
+    this.drafts = const {},
     this.compact = false,
     required this.selected,
     required this.compose,
@@ -85,6 +102,16 @@ class Inbox extends StatefulWidget {
 class _Inbox extends State<Inbox> {
   final search = TextEditingController();
   String query = '';
+  final chosen = <String>{};
+  bool selecting = false;
+  void choose(String chat) => setState(() {
+    selecting = true;
+    if (!chosen.add(chat)) chosen.remove(chat);
+  });
+  void finishSelection() => setState(() {
+    selecting = false;
+    chosen.clear();
+  });
 
   @override
   void dispose() {
@@ -114,136 +141,212 @@ class _Inbox extends State<Inbox> {
                       ).toLowerCase().contains(query))),
         )
         .toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: search,
-                  onChanged: (v) =>
-                      setState(() => query = v.trim().toLowerCase()),
-                  decoration: InputDecoration(
-                    hintText: context.tr('Search chats'),
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: context.tr('Clear search'),
-                            onPressed: () {
-                              search.clear();
-                              setState(() => query = '');
-                            },
-                            icon: const Icon(Icons.close, size: 18),
-                          ),
-                    filled: true,
-                    fillColor: colors.surfaceContainer,
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(28),
-                      borderSide: BorderSide.none,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      selecting
+                          ? context.tr('Selected: {n}', {'n': chosen.length})
+                          : context.tr('Chats'),
+                      style: AndroidDesign.heading,
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                tooltip: context.tr('New chat'),
-                onPressed: widget.compose,
-                icon: const Icon(Icons.edit_outlined),
-              ),
-            ],
-          ),
-        ),
-        if (folders.isNotEmpty)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              children: [
-                for (final f in <String?>[null, ...folders])
-                  Semantics(
-                    selected: f == selectedFolder,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        backgroundColor: f == selectedFolder
-                            ? colors.primaryContainer
-                            : null,
+                  if (Platform.isAndroid && widget.rows.isNotEmpty) ...[
+                    if (selecting)
+                      IconButton(
+                        tooltip: context.tr('Mark as read'),
+                        onPressed: chosen.isEmpty || widget.markRead == null
+                            ? null
+                            : () {
+                                widget.markRead!(Set.of(chosen));
+                                finishSelection();
+                              },
+                        icon: const Icon(Icons.done_all),
                       ),
-                      onPressed: () => setState(() => folder = f),
-                      child: Text(
-                        f ?? context.tr('All chats'),
-                        style: TextStyle(
-                          color: f == selectedFolder
-                              ? colors.primary
-                              : colors.onSurfaceVariant,
-                          fontWeight: f == selectedFolder
-                              ? FontWeight.bold
-                              : FontWeight.normal,
+                    IconButton(
+                      tooltip: context.tr(
+                        selecting ? 'Cancel' : 'Select chats',
+                      ),
+                      onPressed: () => selecting
+                          ? finishSelection()
+                          : setState(() => selecting = true),
+                      icon: Icon(selecting ? Icons.close : Icons.checklist),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: search,
+                      onChanged: (v) =>
+                          setState(() => query = v.trim().toLowerCase()),
+                      decoration: InputDecoration(
+                        hintText: context.tr('Search chats'),
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: context.tr('Clear search'),
+                                onPressed: () {
+                                  search.clear();
+                                  setState(() => query = '');
+                                },
+                                icon: const Icon(Icons.close, size: 18),
+                              ),
+                        filled: true,
+                        fillColor: colors.surfaceContainer,
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(28),
+                          borderSide: BorderSide.none,
                         ),
                       ),
                     ),
                   ),
-              ],
+                ],
+              ),
+            ),
+            if (folders.isNotEmpty)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    for (final f in <String?>[null, ...folders])
+                      Semantics(
+                        selected: f == selectedFolder,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            backgroundColor: f == selectedFolder
+                                ? colors.primaryContainer
+                                : null,
+                          ),
+                          onPressed: () => setState(() => folder = f),
+                          child: Text(
+                            f ?? context.tr('All chats'),
+                            style: TextStyle(
+                              color: f == selectedFolder
+                                  ? colors.primary
+                                  : colors.onSurfaceVariant,
+                              fontWeight: f == selectedFolder
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            const Divider(height: 1),
+            Expanded(
+              child: visible.isEmpty
+                  ? Center(
+                      child: widget.rows.isEmpty
+                          ? TextButton.icon(
+                              onPressed: widget.compose,
+                              icon: const Icon(Icons.add_comment_outlined),
+                              label: Text(context.tr('Start a conversation')),
+                            )
+                          : Text(context.tr('No chats found')),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(6, 0, 6, 76),
+                      itemCount: visible.length,
+                      itemBuilder: (_, i) {
+                        final row = visible[i];
+                        final time = messageTime(row.last);
+                        return ListTile(
+                          minTileHeight: widget.compact
+                              ? null
+                              : AndroidDesign.rowHeight,
+                          dense: widget.compact,
+                          selected: selecting
+                              ? chosen.contains(row.id)
+                              : row.id == widget.selected,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          selectedTileColor: colors.primaryContainer,
+                          selectedColor: colors.onPrimaryContainer,
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: widget.compact ? 0 : 4,
+                          ),
+                          leading: selecting && chosen.contains(row.id)
+                              ? const CircleAvatar(child: Icon(Icons.check))
+                              : ChatAvatar(
+                                  row.name,
+                                  row.id,
+                                  radius: widget.compact ? 18 : 24,
+                                ),
+                          title: Text(
+                            row.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: Text(
+                            (widget.drafts[row.id] ?? '').isNotEmpty
+                                ? '${context.tr("Draft")} · ${widget.drafts[row.id]}'
+                                : messagePreview(context, row.last),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (time.isNotEmpty)
+                                Text(time, style: theme.textTheme.labelSmall),
+                              if ((widget.counts[row.id] ?? 0) > 0)
+                                Badge(label: Text('${widget.counts[row.id]}'))
+                              else if (widget.pins.contains(row.id))
+                                const Icon(Icons.push_pin, size: 14),
+                            ],
+                          ),
+                          onLongPress: Platform.isAndroid
+                              ? () => choose(row.id)
+                              : null,
+                          onTap: selecting
+                              ? () => choose(row.id)
+                              : widget.open == null
+                              ? null
+                              : () => widget.open!(row.id),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+        if (!Platform.isAndroid)
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: FloatingActionButton.small(
+              elevation: 0,
+              shape: const CircleBorder(),
+              tooltip: context.tr('New chat'),
+              onPressed: widget.compose,
+              backgroundColor: colors.primary,
+              foregroundColor: colors.onPrimary,
+              child: const Icon(Icons.edit_outlined),
             ),
           ),
-        const Divider(height: 1),
-        Expanded(
-          child: visible.isEmpty
-              ? Center(
-                  child: widget.rows.isEmpty
-                      ? TextButton.icon(
-                          onPressed: widget.compose,
-                          icon: const Icon(Icons.add_comment_outlined),
-                          label: Text(context.tr('Start a conversation')),
-                        )
-                      : Text(context.tr('No chats found')),
-                )
-              : ListView.builder(
-                  itemCount: visible.length,
-                  itemBuilder: (_, i) {
-                    final row = visible[i];
-                    final time = messageTime(row.last);
-                    return ListTile(
-                      dense: widget.compact,
-                      selected: row.id == widget.selected,
-                      selectedTileColor: colors.primaryContainer,
-                      selectedColor: colors.onPrimaryContainer,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: widget.compact ? 0 : 4,
-                      ),
-                      leading: ChatAvatar(
-                        row.name,
-                        row.id,
-                        radius: widget.compact ? 18 : 24,
-                      ),
-                      title: Text(
-                        row.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      subtitle: Text(
-                        messagePreview(context, row.last),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: time.isEmpty
-                          ? null
-                          : Text(time, style: theme.textTheme.labelSmall),
-                      onTap: widget.open == null
-                          ? null
-                          : () => widget.open!(row.id),
-                    );
-                  },
-                ),
-        ),
       ],
     );
   }

@@ -1,3 +1,6 @@
+import 'video_preload.dart';
+import 'composer_store.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -27,9 +30,23 @@ class Messenger {
   final SecretKey localKey;
   final Json state;
   final ArchiveNet net;
+  late final composer = ComposerStore(home, localKey, account.address);
+  final _local = <String, Json>{}; // keyed by self envelope tx ID
+  final _publishedIntents = <String>{};
+  final failedIntents = <String>{};
+  String? _promoting;
+  late final videos = VideoPreload(media);
+  void Function()? onSyncHeaders;
+  Future<void>? _syncing;
+  Future<void> Function()? onSyncSaved;
   List<Json> provisional = [];
+  final _ids = Expando<String>();
+  String txId(Tx tx) => _ids[tx] ??= id(tx);
   int get pendingCount =>
-      out.where((t) => !net.heights.containsKey(id(t))).length;
+      composer.staged
+          .where((e) => !_publishedIntents.contains(e["event"]))
+          .length +
+      out.where((t) => !net.heights.containsKey(txId(t))).length;
   Messenger._(
     this.account,
     this.engine,
@@ -106,6 +123,26 @@ class Messenger {
     net.headers = List<Tx>.from(state['headers']);
     net.heights = {for (final h in net.headers) h[3] as String: h[1] as int};
     final model = Messenger._(account, engine, home, localKey, state, net);
+    await model.composer.load();
+    // Rebuild from the existing signed outbox, including pre-preview messages.
+    // Keep references to confirmed records for chain rollback without storing
+    // an additional plaintext copy on disk.
+    final topic = inbox(account.address);
+    for (final tx in model.out) {
+      if (tx[1] != 'put' || tx[4] != topic) continue;
+      final k = id(tx);
+      Json? e = model.records[k];
+      if (e == null) {
+        final wire = jsonDecode(utf8.decode(base64Decode(tx[5]))) as List;
+        e = await account.recover(wire);
+        e['from'] = account.address;
+        if (!await model.verifyEvent(e)) continue;
+      }
+      if (e['event'] is String) {
+        model._local[k] = e;
+        model._publishedIntents.add(e['event']);
+      }
+    }
     model.initPreferences(localTheme, localLanguage);
     model.applyPreferences();
     if (state['profileRecords'] != null &&
@@ -153,7 +190,54 @@ class Messenger {
   };
   List<Tx> get out => List<Tx>.from(state['out']);
   Json get records => state['records'] as Json;
+  Object? _eventVersion;
+  List<Json> _events = [];
+  final _byChat = <String, List<Json>>{};
+  final _groupIndex = <String, Json>{};
+  final _folders = <String, String>{};
+  final _pendingByChat = <String, List<Json>>{};
+  void _index() {
+    final version = (
+      net.headers.length,
+      net.headers.lastOrNull,
+      records.length,
+      jsonEncode(state['blocked']),
+      _local.length,
+    );
+    if (version == _eventVersion) return;
+    _eventVersion = version;
+    _events = _readEvents();
+    _byChat.clear();
+    _groupIndex.clear();
+    _folders.clear();
+    for (final e in _events) {
+      final chat = e['chat'];
+      if (chat is! String) continue;
+      (_byChat[chat] ??= []).add(e);
+      if (e['type'] == 'group' &&
+          e['from'] == e['owner'] &&
+          chat == id([e['owner'], e['gid']])) {
+        _groupIndex[chat] = e;
+      }
+      if (e['type'] == 'folder' && e['from'] == account.address) {
+        _folders[chat] = e['name'];
+      }
+    }
+    _pendingByChat.clear();
+    for (final entry in _local.entries) {
+      if (!net.heights.containsKey(entry.key) ||
+          !records.containsKey(entry.key)) {
+        (_pendingByChat[entry.value['chat']] ??= []).add(entry.value);
+      }
+    }
+  }
+
   List<Json> get events {
+    _index();
+    return _events;
+  }
+
+  List<Json> _readEvents() {
     final ownTopic = inbox(account.address);
     return [
       for (final h in net.headers)
@@ -195,22 +279,17 @@ class Messenger {
 
   // An invitation defines the group creator. Only that account may revise the roster.
   Map<String, Json> get groups {
-    final all = <String, Json>{};
-    for (final e in events) {
-      if (e['type'] != 'group' ||
-          e['from'] != e['owner'] ||
-          e['chat'] != id([e['owner'], e['gid']])) {
-        continue;
-      }
-      all[e['chat']] = e;
-    }
-    return all;
+    _index();
+    return Map.unmodifiable(_groupIndex);
   }
 
   List<Json> history(String chat) {
+    _index();
+    final seen = <(String, String)>{};
+    bool fresh(Json e) => seen.add((e['from'] as String, e['event'] as String));
     final rows = <Json>[];
     Set<String> allowed = {};
-    for (final e in events.where((e) => e['chat'] == chat)) {
+    for (final e in _byChat[chat] ?? <Json>[]) {
       if (e['type'] == 'group' &&
           e['from'] == e['owner'] &&
           chat == id([e['owner'], e['gid']])) {
@@ -222,39 +301,52 @@ class Messenger {
             'text',
             'voice',
             'circle',
+            'video',
             'gif',
             'sticker',
             'reaction',
-          ].contains(e['type'])) {
+          ].contains(e['type']) &&
+          fresh(e)) {
         rows.add(e);
       }
     }
-    for (final e in provisional) {
+    for (final e in [
+      ...?_pendingByChat[chat],
+      ...composer.staged,
+      ...provisional,
+    ]) {
       if (e['chat'] == chat &&
           allowed.contains("${e['from']}/${e['issuer']}") &&
-          !rows.any((r) => r['event'] == e['event']) &&
           [
             'text',
             'voice',
             'circle',
+            'video',
             'gif',
             'sticker',
             'reaction',
-          ].contains(e['type'])) {
+          ].contains(e['type']) &&
+          fresh(e)) {
         rows.add(e);
       }
     }
     return rows;
   }
 
+  int unread(String chat) {
+    final cursor = composer.cursor(chat);
+    var count = 0;
+    for (final e in history(chat).reversed) {
+      if (e['tx'] == null) continue;
+      if (e['tx'] == cursor) break;
+      if (e['from'] != account.address && e['type'] != 'reaction') count++;
+    }
+    return count;
+  }
+
   String folder(String chat) {
-    final list = events.where(
-      (e) =>
-          e['type'] == 'folder' &&
-          e['chat'] == chat &&
-          e['from'] == account.address,
-    );
-    return list.isEmpty ? '' : list.last['name'];
+    _index();
+    return _folders[chat] ?? '';
   }
 
   final profiles = <String, PublicProfile>{};
@@ -424,7 +516,7 @@ class Messenger {
     state['headers'] = net.headers;
     await save();
     await _ensureContactKey();
-    if (!net.heights.containsKey(id(tx))) {
+    if (!net.heights.containsKey(txId(tx))) {
       throw StateError('The node has not confirmed the profile yet');
     }
   }
@@ -573,7 +665,7 @@ class Messenger {
     };
     if ((missing.isEmpty && introduced) ||
         net.primary == null ||
-        out.any((tx) => tx[1] != 'pay' && !net.heights.containsKey(id(tx)))) {
+        out.any((tx) => tx[1] != 'pay' && !net.heights.containsKey(txId(tx)))) {
       return;
     }
     if (missing.isNotEmpty) {
@@ -811,13 +903,83 @@ class Messenger {
     await envelopes({'type': 'folder', 'chat': chat, 'name': name}, [me]),
   );
 
+  Future<String> queueText(Json group, String text, {String? reply}) async {
+    if (text.trim().isEmpty || utf8.encode(text).length > 4096) {
+      throw const FormatException('Text is limited to 4096 bytes');
+    }
+    if (!deviceInChat(group)) throw StateError('Device is not in this chat');
+    final event = hex(randomBytes(16));
+    await composer.stage({
+      'event': event,
+      'from': account.address,
+      'issuer': state['device'],
+      'chat': group['chat'],
+      'type': 'text',
+      'body': text,
+      'target': ?reply,
+      'sentAt': DateTime.now().millisecondsSinceEpoch,
+      'roster': id(group['members']),
+    });
+    return event;
+  }
+
+  Future<bool> discardFailed(String event) async {
+    if (!failedIntents.contains(event) ||
+        _promoting == event ||
+        _publishedIntents.contains(event)) {
+      return false;
+    }
+    await composer.remove(event);
+    failedIntents.remove(event);
+    return true;
+  }
+
+  Future<void> _promote() async {
+    final held = <String>{};
+    for (final intent in composer.staged) {
+      final event = intent['event'] as String;
+      final chat = intent['chat'] as String;
+      if (held.contains(chat)) continue;
+      if (!_publishedIntents.contains(event)) {
+        if (failedIntents.contains(event)) {
+          held.add(chat);
+          continue;
+        }
+        final group = groups[chat];
+        _promoting = event;
+        try {
+          if (group == null || id(group['members']) != intent['roster']) {
+            throw StateError('Chat membership changed');
+          }
+          await send(
+            group,
+            'text',
+            intent['body'],
+            target: intent['target'],
+            intent: intent,
+          );
+        } catch (_) {
+          failedIntents.add(event);
+          held.add(chat);
+          continue;
+        } finally {
+          _promoting = null;
+        }
+      }
+      await composer.remove(event);
+    }
+  }
+
   Future<void> send(
     Json group,
     String kind,
     String body, {
     Uint8List? bytes,
     String? target,
+    Json? intent,
     String? stickerPng,
+    String? photo,
+    String? caption,
     int? durationMs,
     List<int>? levels,
   }) async {
@@ -854,10 +1016,13 @@ class Messenger {
       'type': kind,
       'body': body,
       'art': ?stickerPng,
-      'event': hex(randomBytes(16)),
+      'photo': ?photo,
+      'caption': ?caption,
+      'event': intent?['event'] ?? hex(randomBytes(16)),
       'device': state['device'],
       'target': ?target,
-      'sentAt': DateTime.now().toUtc().millisecondsSinceEpoch,
+      'sentAt':
+          intent?['sentAt'] ?? DateTime.now().toUtc().millisecondsSinceEpoch,
       'durationMs': ?durationMs,
       'levels': ?levels,
     };
@@ -893,7 +1058,19 @@ class Messenger {
     txs.addAll(
       await envelopes({...event, 'mls': base64Encode(live.ciphertext)}, roster),
     );
-    await enqueue(txs);
+    final own = txs.firstWhere((tx) => tx[4] == inbox(account.address));
+    try {
+      await enqueue(txs);
+    } catch (_) {
+      (state['out'] as List).removeWhere(txs.contains);
+      rethrow;
+    }
+    _local[id(own)] = {
+      ...event,
+      'issuer': state['device'],
+      'from': account.address,
+    };
+    _publishedIntents.add(event['event']);
   }
 
   Future<void> _processLive(Json event) async {
@@ -1016,6 +1193,7 @@ class Messenger {
           'text',
           'voice',
           'circle',
+          'video',
           'gif',
           'sticker',
           'reaction',
@@ -1028,7 +1206,16 @@ class Messenger {
       return false;
     }
     if (e['type'] == 'sticker') return validSticker(e['body'], e['art']);
-    if (['voice', 'circle', 'gif'].contains(e['type'])) {
+    if (e.containsKey('photo') &&
+        (e['type'] != 'gif' ||
+            e['photo'] is! String ||
+            e['art'] is! String ||
+            !validSticker(e['photo'], e['art']) ||
+            e['caption'] is! String ||
+            (e['caption'] as String).length > 1024)) {
+      return false;
+    }
+    if (['voice', 'circle', 'video', 'gif'].contains(e['type'])) {
       return e['size'] is int &&
           e['size'] > 0 &&
           e['size'] <= maxMedia &&
@@ -1054,7 +1241,7 @@ class Messenger {
               tx[1] != 'put' ||
               tx[4] != topic ||
               (state['blocked'] as List).contains(tx[2]) ||
-              net.heights.containsKey(id(tx)) ||
+              net.heights.containsKey(txId(tx)) ||
               !await authentic(tx[2], tx.sublist(0, 6), tx[6])) {
             continue;
           }
@@ -1072,9 +1259,21 @@ class Messenger {
     provisional = found.values.toList();
   }
 
-  Future<void> sync({String? reportTransfer}) async {
+  Future<void> sync({String? reportTransfer}) {
+    final running = _syncing;
+    if (running != null) {
+      return running.then((_) => sync(reportTransfer: reportTransfer));
+    }
+    return _syncing = _sync(reportTransfer: reportTransfer).whenComplete(() {
+      _syncing = null;
+    });
+  }
+
+  Future<void> _sync({String? reportTransfer}) async {
+    await _promote();
     final old = List<Tx>.of(net.headers);
     await net.refresh();
+    onSyncHeaders?.call();
     if (old.isNotEmpty && id(old.last) != id(net.headers[old.length - 1])) {
       for (final h in old.where((h) => !net.heights.containsKey(h[3]))) {
         final e = records[h[3]];
@@ -1086,7 +1285,7 @@ class Messenger {
     await _relay();
     for (final tx in out.where(
       (tx) =>
-          !net.heights.containsKey(id(tx)) &&
+          !net.heights.containsKey(txId(tx)) &&
           state['relayIds']?[id(tx)] == true,
     )) {
       try {
@@ -1099,7 +1298,7 @@ class Messenger {
     Object? publishError;
     bool changed = false;
     for (final tx in out) {
-      if (net.heights.containsKey(id(tx))) continue;
+      if (net.heights.containsKey(txId(tx))) continue;
       try {
         await net.publish(tx);
         changed = true;
@@ -1159,6 +1358,7 @@ class Messenger {
     applyPreferences();
     await _ensureContactKey();
     await save();
+    await onSyncSaved?.call();
     if (publishError != null) throw publishError;
   }
 

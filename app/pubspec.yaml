@@ -1,7 +1,7 @@
 name: aegis
 description: "Encrypted on-chain messenger for the Aegis test network."
 publish_to: 'none'
-version: 0.2.1+5
+version: 0.3.0+8
 
 environment:
   sdk: ^3.14.0
@@ -23,6 +23,7 @@ dependencies:
   socks5_proxy: ^2.1.0
   material_ui: ^1.1.0
   zxing2: ^0.2.4
+  flutter_webrtc: 1.7.0
 
 dev_dependencies:
   flutter_test:

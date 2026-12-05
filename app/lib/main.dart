@@ -1,4 +1,13 @@
+import 'inline_video.dart';
+import 'call_screen.dart';
+import 'video_preload.dart';
+
+import 'package:video_player/video_player.dart';
+
+import 'android_delivery.dart';
+import 'history_search.dart';
 import 'l10n.dart';
+import 'email_registration.dart';
 import 'recovery_page.dart';
 import 'release_update.dart';
 import 'app_lock.dart';
@@ -15,7 +24,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
-import 'package:openmls/openmls.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
@@ -59,6 +67,7 @@ Future<void> main(List<String> arguments) async {
     ], await rootBundle.loadString('assets/openmls-notices.txt'));
   });
   runApp(const AegisApp());
+  if (Platform.isAndroid) await delivery.start();
 }
 
 class AegisApp extends StatefulWidget {
@@ -69,8 +78,12 @@ class AegisApp extends StatefulWidget {
 
 class _AegisApp extends State<AegisApp> {
   final storage = const FlutterSecureStorage();
-  ThemeMode mode = ThemeMode.system;
-  String language = 'en', accent = 'Ocean';
+  ThemeMode mode = Platform.isAndroid ? ThemeMode.dark : ThemeMode.system;
+  String language =
+          WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'ru'
+          ? 'ru'
+          : 'en',
+      accent = 'Jade';
   bool languageChanged = false;
   bool changed = false;
   Future<void> saving = Future<void>.value();
@@ -94,8 +107,8 @@ class _AegisApp extends State<AegisApp> {
   Future<void> loadLanguage() async {
     try {
       final stored = await storage.read(key: 'aegis.language');
-      if (mounted && !languageChanged && stored == 'ru') {
-        setState(() => language = 'ru');
+      if (mounted && !languageChanged && (stored == 'ru' || stored == 'en')) {
+        setState(() => language = stored!);
       }
     } on PlatformException {
       return;
@@ -176,6 +189,19 @@ class _Shell extends State<Shell> {
   final vault = const FlutterSecureStorage();
   final draft = TextEditingController();
   AudioRecorder? _recorder;
+  VideoPlayerController? voicePlayer;
+  String? voiceId;
+  File? playingFile;
+  Future<void> stopVoice() async {
+    final old = voicePlayer;
+    final file = playingFile;
+    voicePlayer = null;
+    playingFile = null;
+    voiceId = null;
+    await old?.dispose();
+    if (file != null && await file.exists()) await file.delete();
+  }
+
   final bridge = DesktopBridge();
   Messenger? model;
   Timer? timer, directoryTimer;
@@ -183,14 +209,104 @@ class _Shell extends State<Shell> {
   String? _selected;
   String? get selected => _selected;
   final drafts = <String, TextEditingValue>{};
+  final replies = <String, String?>{};
+  final focus = FocusNode();
+  String? anchor, anchorAuthor;
+  int limit = 50, jumpVersion = 0;
+  bool staging = false, needsSync = false, switching = false;
+  String? get reply => replies[selected];
+
+  void jump([Json? e]) {
+    anchor = e?['event'];
+    anchorAuthor = e?['from'];
+    limit = 50;
+    jumpVersion++;
+  }
 
   set selected(String? chat) {
     if (chat == _selected) return;
-    if (_selected != null && draft.text.isNotEmpty) {
-      drafts[_selected!] = draft.value;
-    }
+    unawaited(stopVoice());
+    model?.videos.clearQueue();
     _selected = chat;
-    draft.value = drafts.remove(chat) ?? TextEditingValue.empty;
+    jump();
+    switching = true;
+    final saved = chat == null ? null : model?.composer.draft(chat);
+    final text = saved?['text'] as String? ?? '';
+    draft.value =
+        drafts[chat] ??
+        TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+    if (chat != null) replies.putIfAbsent(chat, () => saved?['reply']);
+    switching = false;
+  }
+
+  void saveDraft({bool force = false}) {
+    final chat = selected;
+    if (switching || chat == null || model == null) return;
+    final prev = drafts[chat];
+    drafts[chat] = draft.value;
+    if (!force && prev?.text == draft.text) return;
+    unawaited(
+      model!.composer.putDraft(chat, draft.text, reply).catchError((Object e) {
+        if (mounted) setState(() => error = e);
+      }),
+    );
+  }
+
+  void setReply(String? id) {
+    setState(() => replies[selected!] = id);
+    saveDraft(force: true);
+    focus.requestFocus();
+  }
+
+  Future<void> post(Messenger m, Json g, String text) async {
+    if (staging) return;
+    final chat = g['chat'] as String;
+    final target = replies[chat];
+    setState(() => staging = true);
+    try {
+      await m.queueText(g, text, reply: target);
+      if (!mounted) return;
+      if (selected == chat) {
+        if (draft.text == text && reply == target) {
+          replies[chat] = null;
+          draft.clear();
+        }
+        jump();
+      } else if (drafts[chat]?.text == text && replies[chat] == target) {
+        drafts[chat] = TextEditingValue.empty;
+        replies[chat] = null;
+      }
+      needsSync = true;
+      syncWhenIdle();
+    } catch (e) {
+      if (mounted) setState(() => error = e);
+    } finally {
+      if (mounted) setState(() => staging = false);
+    }
+  }
+
+  Future<void> findMessage(Messenger m, [String? scope]) async {
+    final entries = <HistoryHit>[];
+    for (final g in m.groups.values) {
+      if (scope != null && scope != g['chat']) continue;
+      final title = m.chatTitle(g, contactLabel: context.tr('Contact'));
+      for (final e in m.history(g['chat']).reversed) {
+        if (e['type'] == 'text') {
+          entries.add((chat: g['chat'] as String, title: title, message: e));
+        }
+      }
+    }
+    final hit = await openPage<HistoryHit>((_) => HistorySearch(entries));
+    if (hit != null && mounted) {
+      setState(() {
+        closeStickers();
+        selected = hit.chat;
+        jump(hit.message);
+      });
+    }
   }
 
   Object? error;
@@ -236,6 +352,7 @@ class _Shell extends State<Shell> {
   @override
   void initState() {
     super.initState();
+    draft.addListener(saveDraft);
     unawaited(_startup());
   }
 
@@ -250,12 +367,47 @@ class _Shell extends State<Shell> {
     timer = Timer.periodic(const Duration(seconds: 8), (_) => syncWhenIdle());
   }
 
+  bool openingNotification = false;
+  Future<void> openNotification() async {
+    final m = model;
+    if (m == null || !mounted || !delivery.visible || openingNotification) {
+      return;
+    }
+    openingNotification = true;
+    try {
+      final chat = await AndroidDelivery.channel.invokeMethod<String>(
+        'destination',
+      );
+      if (chat == null || !mounted) return;
+      if (!m.groups.containsKey(chat)) {
+        try {
+          await m.sync();
+        } catch (_) {}
+      }
+      if (!mounted || !m.groups.containsKey(chat)) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() {
+        section = Section.chats;
+        selected = chat;
+        closeStickers();
+      });
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted && selected == chat) {
+        await AndroidDelivery.channel.invokeMethod('opened', chat);
+      }
+    } finally {
+      openingNotification = false;
+    }
+  }
+
   void syncWhenIdle() {
+    if (Platform.isAndroid && !delivery.visible) return;
     final active = model;
     if (mounted &&
         active != null &&
         !busy &&
         ModalRoute.of(context)?.isCurrent == true) {
+      needsSync = false;
       unawaited(
         run(() async {
           await applyAppearanceAndRoute();
@@ -267,33 +419,27 @@ class _Shell extends State<Shell> {
   }
 
   Future<void> _login(String words) async {
-    await Openmls.init();
-    final a = await Account.restore(words);
-    final keyName = 'device.${a.address}';
-    var secret = await vault.read(key: keyName);
-    if (secret == null) {
-      secret = base64Encode(randomBytes(32));
-      await vault.write(key: keyName, value: secret);
-    }
-    final home = await getApplicationSupportDirectory();
-    model = await Messenger.load(
+    model = await DeliverySession.open(
       words,
-      Directory('${home.path}/${a.address}'),
-      base64Decode(secret),
-      [
-        Platform.environment['AEGIS_NODE_URL'] ??
-            (Platform.isAndroid
-                ? 'http://10.0.2.2:8787'
-                : 'http://127.0.0.1:8787'),
-      ],
-      localLanguage: await vault.read(key: 'aegis.language') ?? widget.language,
-      localTheme: await vault.read(key: 'aegis.appearance') ?? widget.mode.name,
+      language: widget.language,
+      theme: widget.mode.name,
     );
     await vault.write(key: 'aegis.phrase', value: words);
     await applyAppearanceAndRoute();
     directoryTimer?.cancel();
     final active = model!;
-    active.net.onArchiveChanged = syncWhenIdle;
+    if (Platform.isAndroid) {
+      delivery.calls?.removeListener(callChanged);
+      delivery.calls?.addListener(callChanged);
+      delivery.foregroundTip = syncWhenIdle;
+      delivery.onChange = () {
+        if (mounted) setState(() {});
+      };
+      delivery.onNavigate = () => unawaited(openNotification());
+      await delivery.refresh();
+    } else {
+      active.net.onArchiveChanged = syncWhenIdle;
+    }
     unawaited(updateDirectory(active));
     if (assetName(clientVersion) != null) {
       unawaited(checkUpdate(active, automatic: true));
@@ -304,6 +450,20 @@ class _Shell extends State<Shell> {
         unawaited(checkUpdate(active, automatic: true));
       }
     });
+  }
+
+  void callChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final calls = delivery.calls;
+    if (calls?.current?.phase == 'Incoming call' && delivery.visible) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+    if (calls?.notice != null && delivery.visible) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.tr(calls!.notice!))));
+      calls.notice = null;
+    }
   }
 
   Future<void> updateDirectory(Messenger m, {bool force = false}) async {
@@ -334,14 +494,18 @@ class _Shell extends State<Shell> {
       error = e;
     } finally {
       if (mounted) setState(() => busy = false);
+      if (mounted && needsSync) scheduleMicrotask(syncWhenIdle);
     }
   }
 
   @override
   void dispose() {
+    delivery.calls?.removeListener(callChanged);
     timer?.cancel();
     directoryTimer?.cancel();
     bridge.stop();
+    unawaited(stopVoice());
+    focus.dispose();
     draft.dispose();
     unawaited(sampling?.cancel());
     unawaited(_recorder?.dispose());
@@ -406,13 +570,29 @@ class _Shell extends State<Shell> {
   Future<void> enter(bool create) async {
     if (create) {
       final words = newPhrase();
+      final account = await Account.restore(words);
+      if (!mounted) return;
+      final verified = await openPage<bool>(
+        (_) => EmailRegistrationPage(account, EmailRegistration.configured()),
+      );
+      if (verified != true || !mounted) return;
       final confirmed = await openPage<bool>(
         (_) => RecoveryPage(words, registration: true),
       );
       if (confirmed == true) await _login(words);
     } else {
       final words = await openPage<String>((_) => const RestorePage());
-      if (words != null) await _login(words);
+      if (words != null) {
+        await _login(words);
+        if (mounted) {
+          await openPage<void>(
+            (_) => ArchiveRestorePage(
+              model!,
+              () => networkSettings(bootstrap: true),
+            ),
+          );
+        }
+      }
     }
   }
 
@@ -420,10 +600,10 @@ class _Shell extends State<Shell> {
     final fields = await inputPage(context.tr('New chat'), [
       InputField(context.tr('Chat name')),
       InputField(
-        context.tr('Device invitations'),
+        context.tr('Invitations from friends'),
         lines: 4,
         hint: context.tr(
-          'Paste invitations from your contacts. Leave blank for personal notes.',
+          'Paste an invitation, or leave this empty for a chat with yourself.',
         ),
       ),
     ], submit: context.tr('Create chat'));
@@ -801,6 +981,40 @@ class _Shell extends State<Shell> {
       return;
     }
     switch (action) {
+      case 'delivery':
+        final ok = await delivery.toggle(m);
+        if (!ok && mounted) {
+          final open = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(ctx.tr('Allow message notifications')),
+              content: Text(
+                ctx.tr('Enable notifications for Aegis in Android settings.'),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(ctx.tr('Cancel')),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(ctx.tr('Settings')),
+                ),
+              ],
+            ),
+          );
+          if (open == true) {
+            await AndroidDelivery.channel.invokeMethod('settings');
+          }
+        }
+        return;
+      case 'localPortrait':
+        final bytes = await pickSocialImage();
+        if (bytes != null) {
+          m.state['localPortrait'] = base64Encode(await stickerImage(bytes));
+          await m.save();
+        }
+        return;
       case 'rename':
         final old = m.profiles[m.account.address];
         final profile = await openPage<PublicProfile>(
@@ -853,6 +1067,51 @@ class _Shell extends State<Shell> {
             SnackBar(content: Text(context.tr('Contact request sent'))),
           );
         }
+      case 'preloadVideos':
+        m.state['preloadVideos'] = m.state['preloadVideos'] == false;
+        m.videos.clearQueue();
+        await m.save();
+      case 'turn':
+        final saved = await vault.read(key: 'aegis.call.turn');
+        if (!mounted) return;
+        final previous = saved == null
+            ? <String, dynamic>{}
+            : jsonDecode(saved) as Json;
+        final fields = await inputPage(context.tr('Call relay (TURN)'), [
+          InputField(
+            'TURN URL',
+            initial: previous['urls'] ?? '',
+            hint: 'turns:turn.example.org:5349',
+          ),
+          InputField(
+            context.tr('Username'),
+            initial: previous['username'] ?? '',
+          ),
+          InputField(
+            context.tr('Password'),
+            secret: true,
+            initial: previous['credential'] ?? '',
+          ),
+        ]);
+        if (fields == null) return;
+        final url = fields[0].trim();
+        if (url.isEmpty) {
+          await vault.delete(key: 'aegis.call.turn');
+          return;
+        }
+        if (!RegExp(
+          r'^turns?:[a-zA-Z0-9.\-\[\]:]+(:[0-9]+)?(\?transport=(tcp|udp))?$',
+        ).hasMatch(url)) {
+          throw const FormatException('Invalid TURN URL');
+        }
+        await vault.write(
+          key: 'aegis.call.turn',
+          value: jsonEncode({
+            'urls': url,
+            'username': fields[1],
+            'credential': fields[2],
+          }),
+        );
       case 'bootstrap':
         await networkSettings(bootstrap: true);
       case 'language':
@@ -966,18 +1225,49 @@ class _Shell extends State<Shell> {
   }
 
   Future<void> attach(Json g, String kind) async {
+    if (kind == 'photo') {
+      final photo = await pickSocialImage();
+      if (photo == null || !mounted) return;
+      final thumbnail = await stickerImage(photo);
+      if (!mounted) return;
+      final caption = await ask(
+        context.tr('Photo caption'),
+        hint: context.tr('Optional'),
+      );
+      if (caption == null) return;
+      if (caption.length > 1024) {
+        throw const FormatException('Caption exceeds 1024 characters');
+      }
+      final m = model!;
+      await m.send(
+        g,
+        'gif',
+        photo[0] == 0x89
+            ? 'photo.png'
+            : photo[0] == 0x52
+            ? 'photo.webp'
+            : 'photo.jpg',
+        bytes: photo,
+        photo: 'png/${hash(thumbnail)}',
+        stickerPng: base64Encode(thumbnail),
+        caption: caption,
+      );
+      await m.sync();
+      return;
+    }
     String? path;
     String? label;
-    if (kind == 'circle' && (Platform.isAndroid || Platform.isIOS)) {
+    if ((kind == 'circle' || kind == 'video') &&
+        (Platform.isAndroid || Platform.isIOS)) {
       final picked = await ImagePicker().pickVideo(
-        source: ImageSource.camera,
+        source: kind == 'video' ? ImageSource.gallery : ImageSource.camera,
         maxDuration: const Duration(seconds: 60),
       );
       path = picked?.path;
       label = picked?.name;
     } else {
       final allowed = switch (kind) {
-        'circle' => ['mp4', 'mov'],
+        'circle' || 'video' => ['mp4', 'mov'],
         'voice' => ['m4a', 'aac', 'wav', 'ogg'],
         _ => ['gif'],
       };
@@ -1065,11 +1355,29 @@ class _Shell extends State<Shell> {
   }
 
   Future<void> play(Json e) async {
-    final bytes = await model!.media(e);
+    if (Platform.isAndroid &&
+        e['type'] == 'voice' &&
+        voiceId == e['event'] &&
+        voicePlayer != null) {
+      final player = voicePlayer!;
+      if (player.value.isPlaying) {
+        await player.pause();
+      } else {
+        if (player.value.isCompleted) await player.seekTo(Duration.zero);
+        await player.play();
+      }
+      return;
+    }
+    final bytes = await (VideoPreload.supports(e)
+        ? model!.videos.read(e)
+        : model!.media(e));
     final tmp = await getTemporaryDirectory();
     final ext = (e['body'] as String).split('.').last.toLowerCase();
-    final allowed = {'gif', 'm4a', 'aac', 'ogg', 'wav', 'mp4', 'mov'};
-    if (!allowed.contains(ext)) {
+    final allowed = {'gif', 'jpg', 'm4a', 'aac', 'ogg', 'wav', 'mp4', 'mov'};
+    if (!allowed.contains(ext) &&
+        !(e['type'] == 'gif' &&
+            e['photo'] != null &&
+            {'png', 'jpeg', 'webp'}.contains(ext))) {
       throw const FormatException('Unknown media format');
     }
     if (e['type'] == 'gif') {
@@ -1089,14 +1397,40 @@ class _Shell extends State<Shell> {
     } else {
       final file = File('${tmp.path}/${hash(bytes)}.$ext');
       await file.writeAsBytes(bytes);
-      if (e['type'] == 'circle' &&
+      if (Platform.isAndroid && e['type'] == 'voice') {
+        await stopVoice();
+        await file.writeAsBytes(bytes);
+        final player = VideoPlayerController.file(file);
+        voicePlayer = player;
+        voiceId = e['event'];
+        playingFile = file;
+        try {
+          await player.initialize();
+          var playing = false;
+          player.addListener(() {
+            if (mounted && playing != player.value.isPlaying) {
+              playing = player.value.isPlaying;
+              setState(() {});
+            }
+          });
+          await player.play();
+        } catch (_) {
+          await stopVoice();
+          rethrow;
+        }
+        return;
+      }
+      if (VideoPreload.supports(e) &&
           (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
-        if (!mounted) return;
-        await showDialog<void>(
-          context: context,
-          builder: (_) => CirclePlayer(file),
-        );
-        await file.delete();
+        try {
+          if (!mounted) return;
+          await showDialog<void>(
+            context: context,
+            builder: (_) => CirclePlayer(file, circle: e['type'] == 'circle'),
+          );
+        } finally {
+          if (await file.exists()) await file.delete();
+        }
       } else {
         final opened = await OpenFilex.open(file.path);
         if (opened.type != ResultType.done) throw StateError(opened.message);
@@ -1152,20 +1486,22 @@ class _Shell extends State<Shell> {
               padding: const EdgeInsets.all(28),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const AegisMark(size: 80),
                   const SizedBox(height: 24),
                   Text(
                     'Aegis',
+                    textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.displayMedium
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
                   Text(
                     context.tr(
-                      'Private chats on the test network. Your 24 recovery words give you access on another device.',
+                      'Message friends, share photos and send voice notes.',
                     ),
+                    textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 26),
                   FilledButton(
@@ -1198,8 +1534,38 @@ class _Shell extends State<Shell> {
         ),
     ];
     int stamp(InboxRow r) => r.last?['sentAt'] is int ? r.last!['sentAt'] : 0;
-    rows.sort((a, b) => stamp(b).compareTo(stamp(a)));
+    final pins = {
+      for (final row in rows)
+        if (m.composer.pinned(row.id)) row.id,
+    };
+    rows.sort(
+      (a, b) => pins.contains(a.id) == pins.contains(b.id)
+          ? stamp(b).compareTo(stamp(a))
+          : pins.contains(a.id)
+          ? -1
+          : 1,
+    );
     return Inbox(
+      markRead: (chats) => run(() async {
+        for (final chat in chats) {
+          final latest = m
+              .history(chat)
+              .where(
+                (e) =>
+                    e['tx'] != null &&
+                    e['from'] != m.account.address &&
+                    e['type'] != 'reaction',
+              )
+              .lastOrNull;
+          if (latest != null) await m.composer.markRead(chat, latest['tx']);
+        }
+      }),
+      pins: pins,
+      counts: {for (final r in rows) r.id: m.unread(r.id)},
+      drafts: {
+        for (final r in rows)
+          r.id: drafts[r.id]?.text ?? m.composer.draft(r.id)?["text"] ?? "",
+      },
       compact: m.state['compact'] == true,
       rows: rows,
       selected: selected,
@@ -1213,26 +1579,94 @@ class _Shell extends State<Shell> {
     );
   }
 
+  final marking = <String>{};
+  void markVisible(Messenger m, String chat, String tx) {
+    if (m.composer.cursor(chat) == tx || !marking.add(chat)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted ||
+            selected != chat ||
+            anchor != null ||
+            ModalRoute.of(context)?.isCurrent != true ||
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.resumed) {
+          return;
+        }
+        await m.composer.markRead(chat, tx);
+        if (mounted) setState(() {});
+      } catch (e) {
+        if (mounted) {
+          setState(() => error = e);
+          return;
+        }
+      } finally {
+        marking.remove(chat);
+      }
+    });
+  }
+
   Widget conversation(Messenger m, Json g, bool wide) {
     final history = m.history(g['chat']);
     final writable = m.deviceInChat(g);
-    final messages = history.where((e) => e['type'] != 'reaction').toList();
+    final memberCount = (g['members'] as List)
+        .map((v) => v['account'])
+        .toSet()
+        .length;
+    final all = history.where((e) => e['type'] != 'reaction').toList();
+    final latestIncoming = all
+        .where((e) => e["from"] != m.account.address && e["tx"] != null)
+        .lastOrNull;
+    final byId = <String, Json?>{};
+    final reactionIndex = <String, List<String>>{};
+    for (final e in all) {
+      final id = e['event'] as String;
+      byId[id] = byId.containsKey(id) ? null : e;
+    }
+    for (final e in history) {
+      if (e['type'] == 'reaction' && e['target'] is String) {
+        (reactionIndex[e['target']] ??= []).add(e['body']);
+      }
+    }
+    String quote(Object? key) => byId[key] == null
+        ? context.tr('Original unavailable')
+        : messagePreview(context, byId[key]);
+    final pos = anchor == null
+        ? -1
+        : all.indexWhere(
+            (e) => e['event'] == anchor && e['from'] == anchorAuthor,
+          );
+    final end = pos < 0 ? all.length : pos + 1;
+    final start = end > limit ? end - limit : 0;
+    final messages = all.sublist(start, end);
     return Column(
       children: [
         ListTile(
+          minLeadingWidth: wide ? null : 84,
           leading: wide
               ? ChatAvatar(
                   m.chatTitle(g, contactLabel: context.tr('Contact')),
                   g['chat'],
                 )
-              : IconButton(
-                  onPressed: recording
-                      ? null
-                      : () => setState(() {
-                          closeStickers();
-                          selected = null;
-                        }),
-                  icon: const Icon(Icons.arrow_back),
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      onPressed: recording
+                          ? null
+                          : () => setState(() {
+                              closeStickers();
+                              selected = null;
+                            }),
+                      tooltip: MaterialLocalizations.of(context)
+                          .backButtonTooltip,
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                    ChatAvatar(
+                      m.chatTitle(g, contactLabel: context.tr("Contact")),
+                      g["chat"],
+                      radius: 18,
+                    ),
+                  ],
                 ),
           title: Text(
             m.chatTitle(g, contactLabel: context.tr('Contact')),
@@ -1241,36 +1675,71 @@ class _Shell extends State<Shell> {
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           subtitle: Text(
-            context.tr('{members} members · Backed up to block {height}', {
-              'members': (g['members'] as List)
-                  .map((v) => v['account'])
-                  .toSet()
-                  .length,
-              'height':
-                  history
-                      .where((e) => e['height'] != null)
-                      .lastOrNull?['height'] ??
-                  g['height'],
-            }),
+            memberCount == 2
+                ? context.tr('Personal chat')
+                : memberCount == 1
+                ? context.tr('Personal notes')
+                : context.tr('Members: {members}', {'members': memberCount}),
           ),
-          trailing: PopupMenuButton<String>(
-            enabled: !busy,
-            onSelected: (v) => run(() => chatAction(g, v)),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'folder',
-                child: Text(context.tr('Move to folder')),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (delivery.calls?.peers(g).isNotEmpty == true)
+                PopupMenuButton<bool>(
+                  tooltip: context.tr('Call'),
+                  icon: const Icon(Icons.call_outlined),
+                  enabled: !recording && delivery.calls!.current == null,
+                  onSelected: (video) => delivery.calls!.dial(g, video),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: false,
+                      child: Text(context.tr('Voice call')),
+                    ),
+                    PopupMenuItem(
+                      value: true,
+                      child: Text(context.tr('Video call')),
+                    ),
+                  ],
+                ),
+              IconButton(
+                tooltip: context.tr('Search messages'),
+                icon: const Icon(Icons.search),
+                onPressed: recording ? null : () => findMessage(m, g['chat']),
               ),
-              if (writable && g['owner'] == m.account.address) ...[
-                PopupMenuItem(
-                  value: 'add',
-                  child: Text(context.tr('Add device')),
+              PopupMenuButton<String>(
+                enabled: !busy,
+                onSelected: (v) => run(
+                  () => v == "pin"
+                      ? m.composer.pin(g["chat"], !m.composer.pinned(g["chat"]))
+                      : chatAction(g, v),
                 ),
-                PopupMenuItem(
-                  value: 'remove',
-                  child: Text(context.tr('Revoke device')),
-                ),
-              ],
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'pin',
+                    child: Text(
+                      context.tr(
+                        m.composer.pinned(g['chat'])
+                            ? 'Unpin chat'
+                            : 'Pin chat',
+                      ),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'folder',
+                    child: Text(context.tr('Move to folder')),
+                  ),
+                  if (writable && g['owner'] == m.account.address) ...[
+                    PopupMenuItem(
+                      value: 'add',
+                      child: Text(context.tr('Add device')),
+                    ),
+                    PopupMenuItem(
+                      value: 'remove',
+                      child: Text(context.tr('Revoke device')),
+                    ),
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -1282,27 +1751,78 @@ class _Shell extends State<Shell> {
                 Expanded(
                   child: ChatBackdrop(
                     child: ListView.builder(
+                      key: ValueKey((g['chat'], jumpVersion)),
                       reverse: true,
                       padding: const EdgeInsets.all(16),
-                      itemCount: messages.length,
+                      itemCount: messages.length + (start > 0 ? 1 : 0),
                       itemBuilder: (context, i) {
+                        if (i == messages.length) {
+                          return TextButton(
+                            onPressed: () => setState(() => limit += 50),
+                            child: Text(context.tr('Earlier messages')),
+                          );
+                        }
                         final e = messages[messages.length - i - 1];
+                        if (m.state['preloadVideos'] != false &&
+                            !offline &&
+                            m.net.torPort == 0) {
+                          m.videos.visible(e);
+                        }
+                        if (anchor == null &&
+                            identical(e, latestIncoming) &&
+                            error == null) {
+                          markVisible(m, g['chat'], e['tx']);
+                        }
                         final own = e['from'] == m.account.address;
-                        final reactions = history
-                            .where(
-                              (r) =>
-                                  r['type'] == 'reaction' &&
-                                  r['target'] == e['event'],
-                            )
-                            .map((r) => r['body'] as String)
-                            .toList();
+                        final reactions = reactionIndex[e['event']] ?? [];
+                        final original = byId[e['target']];
+                        final failed =
+                            own && m.failedIntents.contains(e['event']);
                         final bubble = MessageBubble(
+                          video:
+                              Platform.isAndroid &&
+                                  VideoPreload.supports(e) &&
+                                  e['height'] != null
+                              ? InlineVideo(
+                                  key: ValueKey(e['event']),
+                                  circle: e['type'] == 'circle',
+                                  read: () => m.videos.read(e),
+                                )
+                              : null,
+                          offline: offline,
+                          failed: failed,
+                          retry: failed && !busy
+                              ? () => run(() async {
+                                  m.failedIntents.remove(e['event']);
+                                  await m.sync();
+                                })
+                              : null,
+                          discard: failed && !busy
+                              ? () => run(() async {
+                                  await m.discardFailed(e['event']);
+                                })
+                              : null,
+                          quoted: e['type'] == 'text' && e['target'] is String
+                              ? quote(e['target'])
+                              : null,
+                          jump: original == null
+                              ? null
+                              : () => setState(() => jump(original)),
+                          reply: writable && byId[e['event']] != null
+                              ? () => setReply(e['event'])
+                              : null,
                           motion: m.state['motion'] != false,
                           compact: m.state['compact'] == true,
                           messageSize: (m.state['messageSize'] as int? ?? 16)
                               .toDouble(),
                           event: e,
-                          senderName: m.profiles[e['from']]?.label,
+                          playing:
+                              voiceId == e['event'] &&
+                              voicePlayer?.value.isPlaying == true,
+                          senderName: memberCount > 2
+                              ? m.profiles[e['from']]?.label ??
+                                    context.tr('Contact')
+                              : null,
                           own: own,
                           reactions: reactions,
                           play: busy || e['height'] == null
@@ -1329,19 +1849,51 @@ class _Shell extends State<Shell> {
                         final previous = messages.length - i - 2;
                         final day = messageDay(e);
                         return Column(
-                          key: ValueKey(e['event']),
+                          key: ValueKey((e['from'], e['event'])),
                           children: [
                             if (day != null &&
                                 (previous < 0 ||
                                     day != messageDay(messages[previous])))
                               ChatDay(day),
-                            bubble,
+                            if (pos >= 0 && i == 0)
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
+                                    width: 2,
+                                  ),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: bubble,
+                              )
+                            else
+                              bubble,
                           ],
                         );
                       },
                     ),
                   ),
                 ),
+                if (anchor != null)
+                  TextButton.icon(
+                    onPressed: () => setState(() => jump()),
+                    icon: const Icon(Icons.arrow_downward),
+                    label: Text(context.tr('Latest messages')),
+                  ),
+                if (reply != null)
+                  Row(
+                    children: [
+                      const SizedBox(width: 16),
+                      Expanded(child: QuotePanel(quote(reply))),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        tooltip: context.tr('Cancel reply'),
+                        onPressed: () => setReply(null),
+                      ),
+                    ],
+                  ),
                 if (stickerChat == g['chat'])
                   ConstrainedBox(
                     constraints: BoxConstraints(
@@ -1369,21 +1921,12 @@ class _Shell extends State<Shell> {
             title: Text(context.tr('Recovered history')),
             subtitle: Text(
               context.tr(
-                'The creator can invite this device. To continue in a new chat, use a fresh invitation.',
+                'Read-only history. Send this device invitation to the chat creator and ask them to choose Add device.',
               ),
             ),
             trailing: TextButton(
-              onPressed: busy
-                  ? null
-                  : () => run(() async {
-                      final peer = m.directPeer(g);
-                      if (peer == null) {
-                        await newChat();
-                      } else {
-                        await scanFriend(expectedPeer: peer);
-                      }
-                    }),
-              child: Text(context.tr('New chat')),
+              onPressed: busy ? null : () => run(() => accountMenu('invite')),
+              child: Text(context.tr('Device invitation')),
             ),
           )
         else
@@ -1406,8 +1949,16 @@ class _Shell extends State<Shell> {
                           onSelected: (k) => run(() => attach(g, k)),
                           itemBuilder: (_) => [
                             PopupMenuItem(
+                              value: 'video',
+                              child: Text(context.tr('Video')),
+                            ),
+                            PopupMenuItem(
                               value: 'circle',
                               child: Text(context.tr('Video note')),
+                            ),
+                            PopupMenuItem(
+                              value: 'photo',
+                              child: Text(context.tr('Photo')),
                             ),
                             PopupMenuItem(value: 'gif', child: Text('GIF')),
                             PopupMenuItem(
@@ -1433,6 +1984,7 @@ class _Shell extends State<Shell> {
                         Expanded(
                           child: TextField(
                             controller: draft,
+                            focusNode: focus,
                             onTap: () {
                               if (stickerChat != null) setState(closeStickers);
                             },
@@ -1486,25 +2038,12 @@ class _Shell extends State<Shell> {
                           : recording
                           ? context.tr('Send recording')
                           : context.tr('Record voice message'),
-                      onPressed: busy
-                          ? null
-                          : () => run(() async {
-                              if (!send) {
-                                await voice(g);
-                                return;
-                              }
-                              await m.send(g, 'text', v.text);
-                              if (selected == g['chat'] &&
-                                  draft.text == v.text) {
-                                draft.clear();
-                              } else if (drafts[g['chat']]?.text == v.text) {
-                                drafts.remove(g['chat']);
-                              }
-                              await m.sync();
-                            }),
+                      onPressed: send
+                          ? (staging ? null : () => post(m, g, v.text))
+                          : (busy ? null : () => run(() => voice(g))),
                       icon: Icon(
                         send
-                            ? Icons.send_rounded
+                            ? Icons.arrow_upward_rounded
                             : recording
                             ? Icons.stop
                             : Icons.mic_none,
@@ -1524,8 +2063,7 @@ class _Shell extends State<Shell> {
     final m = model;
     final group = m?.groups[selected];
     final wide = MediaQuery.sizeOf(context).width >= 760;
-    final queued =
-        m?.out.where((t) => !m.net.heights.containsKey(id(t))).length ?? 0;
+    final queued = m?.pendingCount ?? 0;
     final mobileChat = !wide && section == Section.chats && group != null;
     final stickersOpen =
         group != null &&
@@ -1535,6 +2073,10 @@ class _Shell extends State<Shell> {
       canPop: !stickersOpen && !mobileChat,
       onPopInvokedWithResult: (popped, _) {
         if (popped || recording) return;
+        if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          return;
+        }
         setState(() {
           if (stickersOpen) {
             closeStickers();
@@ -1544,8 +2086,39 @@ class _Shell extends State<Shell> {
         });
       },
       child: Scaffold(
-        appBar: mobileChat
+        appBar:
+            mobileChat ||
+                (Platform.isAndroid && m != null && section != Section.chats) ||
+                (Platform.isAndroid && delivery.calls?.current != null)
             ? null
+            : Platform.isAndroid && m != null
+            ? AppBar(
+                toolbarHeight: 48,
+                centerTitle: true,
+                title: const Text(
+                  'Aegis',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                leading: IconButton(
+                  tooltip: context.tr('Sync'),
+                  onPressed: busy ? null : () => run(() => m.sync()),
+                  icon: const Icon(Icons.sync, size: 20),
+                ),
+                actions: [
+                  if (section == Section.chats) ...[
+                    IconButton(
+                      tooltip: context.tr('Search messages'),
+                      onPressed: recording ? null : () => findMessage(m),
+                      icon: const Icon(Icons.search),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('New chat'),
+                      onPressed: busy || recording ? null : () => run(newChat),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                  ],
+                ],
+              )
             : AppBar(
                 leading: const Padding(
                   padding: EdgeInsets.all(10),
@@ -1589,6 +2162,12 @@ class _Shell extends State<Shell> {
                       ],
                     ),
                   if (m != null) ...[
+                    if (section == Section.chats)
+                      IconButton(
+                        tooltip: context.tr('Search messages'),
+                        icon: const Icon(Icons.search),
+                        onPressed: recording ? null : () => findMessage(m),
+                      ),
                     if (queued > 0)
                       Tooltip(
                         message: context.tr('Queued: {n}', {'n': queued}),
@@ -1603,7 +2182,9 @@ class _Shell extends State<Shell> {
                 ],
               ),
         bottomNavigationBar:
-            m == null || (!wide && section == Section.chats && group != null)
+            m == null ||
+                delivery.calls?.current != null ||
+                (!wide && section == Section.chats && group != null)
             ? null
             : SectionDock(
                 active: section,
@@ -1615,75 +2196,86 @@ class _Shell extends State<Shell> {
                       }),
               ),
         body: SafeArea(
-          child: Column(
-            children: [
-              if (busy) const LinearProgressIndicator(minHeight: 2),
-              if (offline && m != null)
-                Material(
-                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                  child: ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.cloud_off_outlined),
-                    title: Text(context.tr('Node offline')),
-                    trailing: TextButton(
-                      onPressed: busy ? null : () => run(networkSettings),
-                      child: Text(context.tr('Connect')),
+          child: Platform.isAndroid && delivery.calls?.current != null
+              ? CallScreen(
+                  delivery.calls!,
+                  delivery.calls!.current!,
+                  key: ValueKey(delivery.calls!.current!.id),
+                )
+              : Column(
+                  children: [
+                    if (busy) const LinearProgressIndicator(minHeight: 2),
+                    if (offline && m != null)
+                      Material(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHigh,
+                        child: ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.cloud_off_outlined),
+                          title: Text(context.tr('Waiting for a connection')),
+                          trailing: TextButton(
+                            onPressed: busy ? null : () => run(networkSettings),
+                            child: Text(context.tr('Connect')),
+                          ),
+                        ),
+                      ),
+                    if (error != null)
+                      Container(
+                        width: double.infinity,
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          context.describeError(error!),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    Expanded(
+                      child: m == null
+                          ? welcome()
+                          : section != Section.chats
+                          ? AccountSection(
+                              section: section,
+                              messenger: m,
+                              action: busy
+                                  ? null
+                                  : (key) => run(() => accountMenu(key)),
+                              openChat: (id) => setState(() {
+                                closeStickers();
+                                section = Section.chats;
+                                selected = id;
+                              }),
+                            )
+                          : wide
+                          ? Row(
+                              children: [
+                                SizedBox(
+                                  width:
+                                      (MediaQuery.sizeOf(context).width * .32)
+                                          .clamp(280, 390),
+                                  child: chatList(m),
+                                ),
+                                const VerticalDivider(width: 1),
+                                Expanded(
+                                  child: group == null
+                                      ? ChatBackdrop(
+                                          child: Center(
+                                            child: Text(
+                                              context.tr('Select a chat'),
+                                            ),
+                                          ),
+                                        )
+                                      : conversation(m, group, true),
+                                ),
+                              ],
+                            )
+                          : group == null
+                          ? chatList(m)
+                          : conversation(m, group, false),
                     ),
-                  ),
+                  ],
                 ),
-              if (error != null)
-                Container(
-                  width: double.infinity,
-                  color: Theme.of(context).colorScheme.errorContainer,
-                  padding: const EdgeInsets.all(8),
-                  child: Text(
-                    context.describeError(error!),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              Expanded(
-                child: m == null
-                    ? welcome()
-                    : section != Section.chats
-                    ? AccountSection(
-                        section: section,
-                        messenger: m,
-                        action: busy
-                            ? null
-                            : (key) => run(() => accountMenu(key)),
-                        openChat: (id) => setState(() {
-                          closeStickers();
-                          section = Section.chats;
-                          selected = id;
-                        }),
-                      )
-                    : wide
-                    ? Row(
-                        children: [
-                          SizedBox(
-                            width: (MediaQuery.sizeOf(context).width * .32)
-                                .clamp(280, 390),
-                            child: chatList(m),
-                          ),
-                          const VerticalDivider(width: 1),
-                          Expanded(
-                            child: group == null
-                                ? ChatBackdrop(
-                                    child: Center(
-                                      child: Text(context.tr('Select a chat')),
-                                    ),
-                                  )
-                                : conversation(m, group, true),
-                          ),
-                        ],
-                      )
-                    : group == null
-                    ? chatList(m)
-                    : conversation(m, group, false),
-              ),
-            ],
-          ),
         ),
       ),
     );

@@ -1,3 +1,10 @@
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/services.dart';
+
+import 'dart:convert';
+
+import 'android_design.dart';
+import 'history_search.dart';
 import 'l10n.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,14 +16,18 @@ import 'protocol.dart';
 
 class MessageBubble extends StatelessWidget {
   final Json event;
+  final Widget? video;
   final bool own, motion, compact;
   final double messageSize;
   final String? senderName;
   final List<String> reactions;
-  final VoidCallback? play, react;
+  final String? quoted;
+  final bool failed, playing, offline;
+  final VoidCallback? play, react, reply, jump, retry, discard;
   const MessageBubble({
     super.key,
     required this.event,
+    this.video,
     required this.own,
     this.motion = true,
     this.compact = false,
@@ -25,6 +36,14 @@ class MessageBubble extends StatelessWidget {
     this.senderName,
     this.play,
     this.react,
+    this.reply,
+    this.jump,
+    this.quoted,
+    this.offline = false,
+    this.failed = false,
+    this.playing = false,
+    this.retry,
+    this.discard,
   });
 
   @override
@@ -32,8 +51,11 @@ class MessageBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final confirmed = event['height'] != null;
-    final sender = event['from'] as String;
-    final bg = own ? scheme.primaryContainer : scheme.surface;
+    final bg = own
+        ? scheme.primaryContainer
+        : AndroidDesign.active(context)
+        ? AndroidDesign.incoming
+        : scheme.surface;
     final fg = own && event['type'] != 'sticker'
         ? scheme.onPrimaryContainer
         : scheme.onSurface;
@@ -41,18 +63,24 @@ class MessageBubble extends StatelessWidget {
       color: fg.withValues(alpha: .85),
     );
     final time = messageTime(event);
-    return Align(
+    final minimal = AndroidDesign.active(context);
+    final bubble = Align(
       alignment: own ? Alignment.centerRight : Alignment.centerLeft,
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: compact ? 1 : 4),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
+          constraints: BoxConstraints(
+            maxWidth:
+                (MediaQuery.sizeOf(context).width *
+                        AndroidDesign.bubbleFraction)
+                    .clamp(0, 430),
+          ),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: event['type'] == 'sticker' ? Colors.transparent : bg,
               borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(20),
-                topRight: const Radius.circular(20),
+                topLeft: const Radius.circular(AndroidDesign.bubbleRadius),
+                topRight: const Radius.circular(AndroidDesign.bubbleRadius),
                 bottomLeft: Radius.circular(own ? 20 : 5),
                 bottomRight: Radius.circular(own ? 5 : 20),
               ),
@@ -63,9 +91,10 @@ class MessageBubble extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (!own)
+                  if (quoted != null) QuotePanel(quoted!, jump: jump),
+                  if (!own && senderName != null)
                     Text(
-                      senderName ?? sender.substring(0, 12),
+                      senderName!,
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: scheme.tertiary,
                         fontWeight: FontWeight.w700,
@@ -83,6 +112,14 @@ class MessageBubble extends StatelessWidget {
                       motion: motion,
                       size: messageSize * 2.5,
                     )
+                  else if (event['type'] == 'text' && minimal)
+                    Text(
+                      event['body'],
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: fg,
+                        fontSize: messageSize,
+                      ),
+                    )
                   else if (event['type'] == 'text')
                     SelectableText(
                       event['body'],
@@ -91,41 +128,69 @@ class MessageBubble extends StatelessWidget {
                         fontSize: messageSize,
                       ),
                     )
+                  else if (video != null)
+                    video!
                   else
-                    _Media(event, play: play, foreground: fg),
+                    _Media(event, play: play, foreground: fg, playing: playing),
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: 5,
                     children: [
                       if (time.isNotEmpty) Text(time, style: captionStyle),
-                      Icon(
-                        confirmed ? Icons.done_rounded : Icons.schedule,
-                        size: 14,
-                        color: fg,
-                      ),
-                      Text(
-                        confirmed
-                            ? context.tr('Block {n}', {'n': event['height']})
-                            : context.tr('Waiting for a block'),
-                        style: captionStyle,
-                      ),
+                      if (own)
+                        Text(
+                          context.tr(
+                            failed
+                                ? 'Send failed'
+                                : confirmed
+                                ? 'Saved in archive'
+                                : offline
+                                ? 'No network'
+                                : 'Awaiting confirmation',
+                          ),
+                          style: captionStyle,
+                        ),
+                      if (failed) ...[
+                        IconButton(
+                          onPressed: retry,
+                          tooltip: context.tr('Retry sending'),
+                          icon: const Icon(Icons.refresh),
+                        ),
+                        IconButton(
+                          onPressed: discard,
+                          tooltip: context.tr('Discard unsent'),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                      if (!minimal && reply != null)
+                        IconButton(
+                          onPressed: reply,
+                          tooltip: context.tr('Reply'),
+                          icon: const Icon(Icons.reply, size: 17),
+                          color: fg,
+                          visualDensity: VisualDensity.standard,
+                        ),
                       for (final reaction in reactions)
                         if (liveEmoji.contains(reaction))
                           LiveEmoji(reaction, motion: motion, size: 16)
                         else
                           Text(reaction, style: TextStyle(color: fg)),
-                      IconButton(
-                        tooltip: context.tr('Reaction'),
-                        onPressed: react,
-                        color: fg,
-                        icon: const Icon(Icons.add_reaction_outlined, size: 16),
-                        constraints: const BoxConstraints(
-                          minWidth: 36,
-                          minHeight: 36,
+                      if (!minimal)
+                        IconButton(
+                          tooltip: context.tr('Reaction'),
+                          onPressed: react,
+                          color: fg,
+                          icon: const Icon(
+                            Icons.add_reaction_outlined,
+                            size: 16,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.standard,
                         ),
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                      ),
                     ],
                   ),
                 ],
@@ -135,6 +200,58 @@ class MessageBubble extends StatelessWidget {
         ),
       ),
     );
+    if (!minimal) return bubble;
+    Future<void> actions() async {
+      final choice = await showModalBottomSheet<String>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (confirmed)
+                ListTile(
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: Text(ctx.tr('Saved in archive')),
+                  subtitle: Text(
+                    ctx.tr('Confirmed in block {n}', {'n': event['height']}),
+                  ),
+                ),
+              if (reply != null)
+                ListTile(
+                  leading: const Icon(Icons.reply),
+                  title: Text(ctx.tr('Reply')),
+                  onTap: () => Navigator.pop(ctx, 'reply'),
+                ),
+              if (react != null)
+                ListTile(
+                  leading: const Icon(Icons.add_reaction_outlined),
+                  title: Text(ctx.tr('Reaction')),
+                  onTap: () => Navigator.pop(ctx, 'react'),
+                ),
+              if (event['type'] == 'text')
+                ListTile(
+                  leading: const Icon(Icons.copy),
+                  title: Text(ctx.tr('Copy')),
+                  onTap: () => Navigator.pop(ctx, 'copy'),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (!context.mounted) return;
+      if (choice == 'reply') reply?.call();
+      if (choice == 'react') react?.call();
+      if (choice == 'copy') {
+        await Clipboard.setData(ClipboardData(text: event['body']));
+      }
+    }
+
+    return Semantics(
+      customSemanticsActions: {
+        CustomSemanticsAction(label: context.tr('Message actions')): actions,
+      },
+      child: GestureDetector(onLongPress: actions, child: bubble),
+    );
   }
 }
 
@@ -142,7 +259,13 @@ class _Media extends StatelessWidget {
   final Json event;
   final VoidCallback? play;
   final Color foreground;
-  const _Media(this.event, {required this.play, required this.foreground});
+  final bool playing;
+  const _Media(
+    this.event, {
+    required this.play,
+    required this.foreground,
+    required this.playing,
+  });
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -155,7 +278,26 @@ class _Media extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (circle)
+        if (event['photo'] != null && event['art'] is String) ...[
+          Semantics(
+            label: context.tr('Photo'),
+            button: true,
+            child: InkWell(
+              onTap: play,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.memory(
+                  base64Decode(event['art']),
+                  width: 224,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Icon(Icons.image_outlined),
+                ),
+              ),
+            ),
+          ),
+          if ((event['caption'] ?? '').isNotEmpty)
+            SelectableText(event['caption']),
+        ] else if (circle)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: SizedBox.square(
@@ -179,11 +321,19 @@ class _Media extends StatelessWidget {
             children: [
               IconButton.filledTonal(
                 tooltip: voice
-                    ? context.tr('Play voice message')
-                    : context.tr('Open GIF'),
+                    ? context.tr(playing ? 'Pause' : 'Play voice message')
+                    : context.tr(
+                        event['type'] == 'video' ? 'Video' : 'Open GIF',
+                      ),
                 onPressed: play,
                 icon: Icon(
-                  voice ? Icons.play_arrow_rounded : Icons.gif_box_outlined,
+                  voice
+                      ? (playing
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded)
+                      : event['type'] == 'video'
+                      ? Icons.play_circle_outline
+                      : Icons.gif_box_outlined,
                 ),
               ),
               if (voice && levels is List && levels.isNotEmpty)

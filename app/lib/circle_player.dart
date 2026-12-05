@@ -7,7 +7,8 @@ import 'package:video_player/video_player.dart';
 
 class CirclePlayer extends StatefulWidget {
   final File file;
-  const CirclePlayer(this.file, {super.key});
+  final bool circle;
+  const CirclePlayer(this.file, {this.circle = true, super.key});
   @override
   State<CirclePlayer> createState() => _CirclePlayerState();
 }
@@ -15,7 +16,7 @@ class CirclePlayer extends StatefulWidget {
 class _CirclePlayerState extends State<CirclePlayer> {
   late final player = VideoPlayerController.file(widget.file);
   late final ready = player.initialize().then((_) async {
-    await player.setLooping(true);
+    await player.setLooping(widget.circle);
     await player.play();
   });
   @override
@@ -38,6 +39,26 @@ class _CirclePlayerState extends State<CirclePlayer> {
           return const SizedBox(
             height: 180,
             child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (!widget.circle) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AspectRatio(
+                aspectRatio: player.value.aspectRatio,
+                child: VideoPlayer(player),
+              ),
+              VideoProgressIndicator(player, allowScrubbing: true),
+              ValueListenableBuilder<VideoPlayerValue>(
+                valueListenable: player,
+                builder: (_, v, _) => IconButton(
+                  tooltip: context.tr(v.isPlaying ? 'Pause' : 'Play'),
+                  onPressed: v.isPlaying ? player.pause : player.play,
+                  icon: Icon(v.isPlaying ? Icons.pause : Icons.play_arrow),
+                ),
+              ),
+            ],
           );
         }
         return AspectRatio(

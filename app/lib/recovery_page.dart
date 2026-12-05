@@ -1,3 +1,6 @@
+import 'messenger.dart';
+import 'archive_net.dart';
+
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -73,7 +76,7 @@ class _RecoveryPage extends State<RecoveryPage> {
         if (!checking) ...[
           Text(
             context.tr(
-              'Anyone with these words or the saved text file can read your history and use your wallet. Keep them private.',
+              'Save these 24 words somewhere private. They open your chats and wallet on another device. Only you should have a copy.',
             ),
           ),
           const SizedBox(height: 16),
@@ -229,6 +232,118 @@ class _RestorePage extends State<RestorePage> {
       FilledButton(
         onPressed: reading ? null : () => restore(input),
         child: Text(context.tr('Restore account')),
+      ),
+    ],
+  );
+}
+
+class ArchiveRestorePage extends StatefulWidget {
+  final Messenger model;
+  final Future<void> Function() connection;
+  const ArchiveRestorePage(this.model, this.connection, {super.key});
+  @override
+  State<ArchiveRestorePage> createState() => _ArchiveRestoreState();
+}
+
+class _ArchiveRestoreState extends State<ArchiveRestorePage> {
+  String phase = 'Finding your archive';
+  bool running = true, done = false;
+  Object? error;
+  @override
+  void initState() {
+    super.initState();
+    restore();
+  }
+
+  Future<void> restore({bool configure = false}) async {
+    setState(() {
+      running = true;
+      error = null;
+      phase = 'Finding your archive';
+    });
+    final m = widget.model;
+    void headers() {
+      if (mounted) setState(() => phase = 'Restoring message history');
+    }
+
+    m.onSyncHeaders = headers;
+    try {
+      if (configure) {
+        await widget.connection();
+      } else {
+        await m.net.refreshDirectory();
+        await m.sync();
+      }
+      if (!mounted) return;
+      setState(
+        () => done = m.net.headers.isNotEmpty || m.net.verified.isNotEmpty,
+      );
+      if (!done) throw const ArchiveUnavailable();
+    } catch (e) {
+      if (mounted) setState(() => error = e);
+    } finally {
+      if (m.onSyncHeaders == headers) m.onSyncHeaders = null;
+      if (mounted) setState(() => running = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => DetailPage(
+    title: Text(context.tr('Restore account')),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.key),
+          title: Text(context.tr('Recovery phrase verified')),
+        ),
+        if (running) const LinearProgressIndicator(),
+        ListTile(
+          leading: Icon(
+            done ? Icons.inventory_2_outlined : Icons.cloud_outlined,
+          ),
+          title: Text(
+            context.tr(
+              running
+                  ? phase
+                  : done
+                  ? 'History restored'
+                  : 'Archive unavailable',
+            ),
+          ),
+          subtitle: done
+              ? Text(
+                  context.tr('Chats found: {n}', {
+                    'n': widget.model.groups.length,
+                  }),
+                )
+              : error == null
+              ? null
+              : Text(context.describeError(error!)),
+        ),
+        if (done &&
+            widget.model.groups.values.any(
+              (g) => !widget.model.deviceInChat(g),
+            ))
+          Text(
+            context.tr(
+              'Read-only history. Send this device invitation to the chat creator and ask them to choose Add device.',
+            ),
+          ),
+      ],
+    ),
+    actions: [
+      if (!running && !done)
+        TextButton(
+          onPressed: () => restore(configure: true),
+          child: Text(context.tr('Recovery connection')),
+        ),
+      if (!running && !done)
+        TextButton(onPressed: restore, child: Text(context.tr('Try again'))),
+      FilledButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.tr('Open chats')),
       ),
     ],
   );

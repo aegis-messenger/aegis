@@ -1,3 +1,10 @@
+import 'dart:convert';
+
+import 'android_design.dart';
+
+import 'dart:io';
+
+import 'android_delivery.dart';
 import 'l10n.dart';
 import 'release_update.dart';
 
@@ -26,6 +33,69 @@ class SectionDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    if (Platform.isAndroid) {
+      const icons = [
+        Icons.forum,
+        Icons.contacts,
+        Icons.settings,
+        Icons.account_circle,
+      ];
+      return SafeArea(
+        top: false,
+        child: Container(
+          constraints: const BoxConstraints(
+            minHeight: AndroidDesign.dockHeight,
+          ),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colors.outlineVariant)),
+            color: colors.surface,
+          ),
+          child: Row(
+            children: [
+              for (final s in Section.values)
+                Expanded(
+                  child: Semantics(
+                    selected: active == s,
+                    button: true,
+                    child: InkWell(
+                      onTap: change == null ? null : () => change!(s),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              active == s ? icons[s.index] : s.icon,
+                              size: 22,
+                              color: active == s
+                                  ? colors.onSurface
+                                  : colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              context.tr(s.label),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: active == s
+                                    ? FontWeight.w700
+                                    : FontWeight.normal,
+                                color: active == s
+                                    ? colors.onSurface
+                                    : colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return BottomNavigationBar(
       currentIndex: active.index,
       onTap: change == null ? null : (index) => change!(Section.values[index]),
@@ -101,7 +171,7 @@ class _EditProfilePage extends State<EditProfilePage> {
           const SizedBox(height: 12),
           Text(
             context.tr(
-              'Your name and username are public. Previous versions stay in the blockchain. Publishing is free.',
+              'Everyone can see your name and username, including names you used before.',
             ),
           ),
           if (error != null)
@@ -152,11 +222,33 @@ class AccountSection extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right, size: 19),
           onTap: action == null ? null : () => action!(key),
         );
-    final content = <Widget>[];
+    final content = <Widget>[
+      if (Platform.isAndroid)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(context.tr(section.label), style: AndroidDesign.heading),
+        ),
+    ];
     if (section == Section.profile) {
       content.addAll([
         const SizedBox(height: 12),
-        Center(child: ChatAvatar(name, m.account.address, radius: 45)),
+        Center(
+          child: Tooltip(
+            message: context.tr('Change profile photo on this device'),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: action == null ? null : () => action!('localPortrait'),
+              child: m.state['localPortrait'] is String
+                  ? CircleAvatar(
+                      radius: 45,
+                      backgroundImage: MemoryImage(
+                        base64Decode(m.state['localPortrait']),
+                      ),
+                    )
+                  : ChatAvatar(name, m.account.address, radius: 45),
+            ),
+          ),
+        ),
         const SizedBox(height: 12),
         Center(
           child: Text(
@@ -190,12 +282,8 @@ class AccountSection extends StatelessWidget {
         final waiting =
             edits?.keys.any((id) => !m.net.heights.containsKey(id)) ?? false;
         content.addAll([
-          tile(
-            Icons.hub,
-            context.tr('Nodes and Tor'),
-            'nodes',
-            subtitle: m.net.primary ?? m.net.peers.join(', '),
-          ),
+          if (Platform.isAndroid)
+            tile(Icons.hub_outlined, context.tr('Nodes and Tor'), 'nodes'),
           tile(
             Icons.devices,
             context.tr('Sessions'),
@@ -203,7 +291,19 @@ class AccountSection extends StatelessWidget {
             subtitle: context.tr('Devices on this account'),
           ),
           tile(Icons.lock_outline, context.tr('App lock'), 'appLock'),
-          tile(Icons.restore, context.tr('Recovery node'), 'bootstrap'),
+          if (Platform.isAndroid)
+            tile(Icons.key_outlined, context.tr('Recovery phrase'), 'recovery'),
+          if (Platform.isAndroid)
+            SwitchListTile(
+              secondary: const Icon(Icons.notifications_outlined),
+              title: Text(context.tr('Background delivery')),
+              subtitle: Text(
+                context.tr('Receive messages with the app closed'),
+              ),
+              value: delivery.enabled && delivery.permitted,
+              onChanged: action == null ? null : (_) => action!('delivery'),
+            ),
+
           tile(
             Icons.language,
             context.tr('Language'),
@@ -212,6 +312,14 @@ class AccountSection extends StatelessWidget {
                 ? 'Русский'
                 : 'English',
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.video_library_outlined),
+            title: Text(context.tr('Preload videos and video notes')),
+            value: m.state['preloadVideos'] != false,
+            onChanged: action == null ? null : (_) => action!('preloadVideos'),
+          ),
+          if (Platform.isAndroid)
+            tile(Icons.call_outlined, context.tr('Call relay (TURN)'), 'turn'),
           tile(Icons.palette_outlined, context.tr('Appearance'), 'theme'),
           ListTile(
             leading: const Icon(Icons.lock_outline),
@@ -227,6 +335,25 @@ class AccountSection extends StatelessWidget {
           if (assetName(clientVersion) != null)
             tile(Icons.system_update, context.tr('Updates'), 'updates'),
           tile(Icons.block, context.tr('Block contact'), 'block'),
+          if (Platform.isAndroid)
+            tile(Icons.restore, context.tr('Recovery connection'), 'bootstrap')
+          else
+            ExpansionTile(
+              leading: const Icon(Icons.tune),
+              title: Text(context.tr('Advanced settings')),
+              children: [
+                tile(
+                  Icons.hub_outlined,
+                  context.tr('Connection settings'),
+                  'nodes',
+                ),
+                tile(
+                  Icons.restore,
+                  context.tr('Recovery connection'),
+                  'bootstrap',
+                ),
+              ],
+            ),
           tile(Icons.description_outlined, context.tr('Licenses'), 'licenses'),
         ]);
       case Section.profile:

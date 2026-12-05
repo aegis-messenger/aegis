@@ -305,7 +305,26 @@ Future<void> main() async {
       revoked = true;
     }
     check(revoked, 'revoked device could send');
-    await restored.send(restored.groups[chat]!, 'text', 'После отзыва');
+    final original = restored.history(chat).first['event'] as String;
+    const queuedBody = 'После отзыва';
+    await restored.composer.putDraft(chat, queuedBody, original);
+    final queuedId = await restored.queueText(
+      restored.groups[chat]!,
+      queuedBody,
+      reply: original,
+    );
+    check(restored.composer.draft(chat) == null, 'sent draft retained');
+    check(
+      restored
+              .history(chat)
+              .where((e) => e['event'] == queuedId)
+              .single['height'] ==
+          null,
+      'queued text missing before synchronization',
+    );
+    await restored.composer.putDraft(chat, 'Незаконченный текст', queuedId);
+    await restored.composer.pin(chat, true);
+    final stagedBeforePromotion = restored.composer.staged.single;
     // Simulate isolation, close and reopen the same device, then replay its queue.
     restored.net.peers = ['http://127.0.0.1:1'];
     restored.net.primary = null;
@@ -313,6 +332,14 @@ Future<void> main() async {
       await restored.sync();
     } catch (_) {}
     check(restored.pendingCount > 0, 'missing offline outbox');
+    // Crash window: the signed outbox was flushed but the staged entry still exists.
+    await restored.composer.stage(stagedBeforePromotion);
+    final secondId = await restored.queueText(
+      restored.groups[chat]!,
+      'Второе сообщение',
+      reply: queuedId,
+    );
+    final signedBeforeRestart = restored.out.length;
     final savedSecret = await restored.localKey.extractBytes();
     await restored.engine.close();
     devices.remove(restored);
@@ -323,11 +350,57 @@ Future<void> main() async {
       [],
     );
     devices.add(reopened);
+    final offlineText = reopened
+        .history(chat)
+        .where((e) => e['event'] == queuedId)
+        .single;
+    check(
+      offlineText['height'] == null && offlineText['target'] == original,
+      'offline text or reply missing after restart',
+    );
+    check(
+      reopened.composer.pinned(chat) &&
+          reopened.composer.draft(chat)?['reply'] == queuedId &&
+          reopened.composer.draft(chat)?['text'] == 'Незаконченный текст',
+      'draft or pin lost on restart',
+    );
+    check(
+      reopened
+              .history(chat)
+              .where((e) => e['event'] == secondId)
+              .single['height'] ==
+          null,
+      'staged text before first network sync lost on restart',
+    );
     reopened.net.peers = [mirror];
     await reopened.sync();
+    check(
+      reopened.composer.staged.isEmpty &&
+          reopened.out.length == signedBeforeRestart + 2,
+      'replayed a previously signed text or omitted new envelopes',
+    );
+    await reopened.sync();
+    check(
+      reopened
+              .history(chat)
+              .where((e) => e['event'] == queuedId)
+              .single['height']
+          is int,
+      'archive acknowledgement duplicated or lost',
+    );
     await alice.sync();
     check(
-      alice.history(chat).last['body'] == 'После отзыва',
+      alice.history(chat).last['event'] == secondId &&
+          alice
+                  .history(chat)
+                  .where((e) => e['event'] == secondId)
+                  .single['target'] ==
+              queuedId &&
+          alice
+                  .history(chat)
+                  .where((e) => e['event'] == queuedId)
+                  .single['target'] ==
+              original,
       'offline outbox lost on restart',
     );
     final proxy = await Process.start('python3', [

@@ -81,7 +81,7 @@ bool validRoute(dynamic value) {
 }
 
 const customizationDefaults = <String, dynamic>{
-  'accent': 'Ocean',
+  'accent': 'Jade',
   'messageSize': 16,
   'compact': false,
   'motion': true,
@@ -92,7 +92,13 @@ bool validPreferences(dynamic patch) {
   if (patch is! Map || patch.isEmpty) return false;
   return patch.entries.every(
     (e) => switch (e.key) {
-      'accent' => ['Olive', 'Ocean', 'Violet', 'Rose'].contains(e.value),
+      'accent' => [
+        'Jade',
+        'Olive',
+        'Ocean',
+        'Violet',
+        'Rose',
+      ].contains(e.value),
       'messageSize' => [14, 16, 18, 20].contains(e.value) && e.value is int,
       'compact' || 'motion' || 'directoryEnabled' => e.value is bool,
       'language' => ['en', 'ru'].contains(e.value),

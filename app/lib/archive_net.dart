@@ -21,6 +21,7 @@ class ArchiveNet {
   List<Tx> headers = [];
   Map<String, int> heights = {};
   String? primary;
+  bool keepPushOpen = false;
   void Function()? onArchiveChanged;
   List<String> discovered = [];
   Set<String> verified = {};
@@ -120,14 +121,24 @@ class ArchiveNet {
           customClient: client,
           compression: CompressionOptions.compressionOff,
         ).timeout(const Duration(seconds: 8));
-        return ArchiveSocket(ws, client, () => _sockets.remove(key), (tip) {
-          if (torPort == key.$2 &&
+        return ArchiveSocket(
+          ws,
+          client,
+          () => _sockets.remove(key),
+          (tip) {
+            if (torPort == key.$2 &&
+                primary == base &&
+                candidates.contains(base) &&
+                (headers.isEmpty || id(headers.last) != tip)) {
+              onArchiveChanged?.call();
+            }
+          },
+          retain: () =>
+              keepPushOpen &&
               primary == base &&
-              candidates.contains(base) &&
-              (headers.isEmpty || id(headers.last) != tip)) {
-            onArchiveChanged?.call();
-          }
-        });
+              torPort == key.$2 &&
+              candidates.contains(base),
+        );
       } catch (_) {
         client.close(force: true);
         _sockets.remove(key);

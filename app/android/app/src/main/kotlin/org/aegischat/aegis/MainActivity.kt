@@ -9,6 +9,21 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val runtime get()=(application as AegisApplication).runtime
+    override fun provideFlutterEngine(context:android.content.Context):FlutterEngine=runtime.engine
+    override fun shouldDestroyEngineWithHost()=false
+    override fun onResume(){
+        super.onResume(); runtime.activity=this;runtime.visible=true
+        runtime.open(intent?.getStringExtra("conversation")); intent?.removeExtra("conversation")
+        if(runtime.enabled) startDelivery(this)
+        runtime.changed()
+    }
+    override fun onNewIntent(intent:android.content.Intent){ super.onNewIntent(intent); setIntent(intent);runtime.open(intent.getStringExtra("conversation"));intent.removeExtra("conversation") }
+    override fun onPause(){runtime.visible=false;runtime.changed();super.onPause()}
+    override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray){
+        super.onRequestPermissionsResult(code,permissions,results)
+        if(code==7401) runtime.finishPermission()
+    }
     private var promptCancellation: CancellationSignal? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -53,6 +68,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        runtime.detach(this)
         promptCancellation?.cancel()
         super.onDestroy()
     }

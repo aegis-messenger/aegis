@@ -97,7 +97,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Waiting for a block'), findsOneWidget);
+      expect(find.text('Длинное сообщение ' * 10), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
