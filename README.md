@@ -6,7 +6,7 @@ Install alongside 0.2.1 and restore archived history with your 24 words. Keep th
 
 Enable **Settings → Background delivery** and grant Android notification permission. The foreground service receives archive WebSocket events and syncs verified messages after the task is dismissed. Reopening the app is required after a force stop. Doze and loss of connectivity can delay delivery. The monochrome Android interface is available in the dark Jade theme.
 
-Android client for 0.2.1 nodes. Outgoing text stays visible while offline and survives restarts. Drafts, pinned chats and read positions are saved on the device. Use the reply arrow to quote a message. Search within the open chat or across conversations from the inbox. Tap a result or a quote to open the original message. New accounts require a working HTTPS registration service. Existing accounts can restore with their recovery phrase.
+Android client for 0.2.1 nodes. Outgoing text stays visible while offline and survives restarts. Drafts, pinned chats and read positions are saved on the device. Use the reply arrow to quote a message. Search within the open chat or across conversations from the inbox. Tap a result or a quote to open the original message. Account creation works offline. Existing accounts can restore with their recovery phrase.
 
 
 English · [Русский](README.ru.md)
@@ -39,10 +39,10 @@ GitHub Actions builds Android APKs, Linux and Windows bundles, a macOS app and a
 
 Aegis uses Russian on Russian-language devices and English by default on other devices. Use the globe on the welcome screen or **Settings → Language** to switch between English and Russian. Language is also saved in the account’s encrypted settings backup.
 
-1. Choose **Create account**, enter your email and confirm the six-digit code. Aegis generates 24 random recovery words on your device. Read words 1–12 down the left column and 13–24 down the right. The words are always in English.
+1. Choose **Create account**, then save your recovery phrase. Aegis generates 24 random recovery words on your device. Read words 1–12 down the left column and 13–24 down the right. The words are always in English.
 2. Write them down or select **Save phrase file** and choose where to save `aegis-recovery.txt`. The text file contains the words in plaintext. Anyone with a copy can read your archived chats and spend your test coins.
 3. Select **I saved my words**. Enter the two words requested by number and select **Create account** to finish. You can export your phrase again under **Profile → Recovery phrase**.
-4. On another device, select **Restore with words**. Enter the words in order or select **Open phrase file**. The client uses the numbers to reconstruct the phrase and checks its checksum. Recovery uses your saved words. See the [registration service setup](registration/README.md) to enable email for new accounts. History synchronisation requires a reachable archive node.
+4. On another device, select **Restore with words**. Enter the words in order or select **Open phrase file**. The client uses the numbers to reconstruct the phrase and checks its checksum. Recovery uses your saved words. History synchronisation requires a reachable archive node.
 
 ## Chat and profile
 

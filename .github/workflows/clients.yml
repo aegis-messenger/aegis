@@ -76,10 +76,7 @@ jobs:
           name: recovery-results
           path: recovery-results/
       - working-directory: app
-        env:
-          AEGIS_REGISTRATION_URL: ${{ vars.AEGIS_REGISTRATION_URL }}
-        shell: bash
-        run: flutter build ${{ matrix.target }} --release --no-pub --dart-define="AEGIS_REGISTRATION_URL=$AEGIS_REGISTRATION_URL" ${{ matrix.args }}
+        run: flutter build ${{ matrix.target }} --release --no-pub ${{ matrix.args }}
       - name: Package native bundle
         shell: bash
         run: |

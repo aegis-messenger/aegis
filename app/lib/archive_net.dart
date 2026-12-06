@@ -24,6 +24,7 @@ class ArchiveNet {
   bool keepPushOpen = false;
   void Function()? onArchiveChanged;
   List<String> discovered = [];
+  List<String> suggestedManual = [];
   Set<String> verified = {};
   bool directoryEnabled = true;
   DateTime? lastAttempt, lastUpdate;
@@ -53,7 +54,9 @@ class ArchiveNet {
   Future<void> _fetchDirectory() async {
     try {
       final uri = Uri.parse(directoryUrl);
-      final fresh = parseDirectory(await request(uri.origin, uri.path));
+      final data = await request(uri.origin, uri.path);
+      final fresh = parseDirectory(data);
+      suggestedManual = manualDirectoryNodes(data);
       discovered = fresh;
       lastUpdate = DateTime.now();
       directoryFailed = false;

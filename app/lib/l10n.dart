@@ -28,6 +28,7 @@ extension AegisTranslations on BuildContext {
 }
 
 const _russian = <String, String>{
+  'Manual HTTP node. The connection to this node uses no TLS.': 'Ручное подключение по HTTP. Соединение с узлом работает без TLS.',
   "Answered on another device":"Принято на другом устройстве",
   "Call": "Позвонить",
   "Voice call": "Аудиозвонок",
@@ -80,8 +81,6 @@ const _russian = <String, String>{
   'Archive height {n}': 'Высота архива · {n}',
   'Node connected': 'Узел подключён',
   'Node disconnected': 'Узел не подключён',
-  'Registration server': 'Сервер регистрации',
-  'HTTPS address from your Aegis operator': 'HTTPS-адрес вашего сервера Aegis',
   'Draft': 'Черновик',
   'Pin chat': 'Закрепить чат',
   'Unpin chat': 'Открепить чат',
@@ -105,28 +104,6 @@ const _russian = <String, String>{
   "Members: {members}": "Участников: {members}",
   "Sent": "Отправлено",
   "Sending…": "Отправляется…",
-  "Your email": "Твоя почта",
-  "Check your email": "Проверь почту",
-  "Email address": "Электронная почта",
-  "Get code": "Получить код",
-  "Six-digit code": "Код из письма",
-  "Confirm": "Подтвердить",
-  "One moment…": "Секунду…",
-  "Change email address": "Изменить адрес",
-  "Send another code": "Получить новый код",
-  "Send again in {n}s": "Новый код через {n} с",
-  "Registration will open soon. Please try again later.":
-      "Регистрация скоро откроется. Попробуй позже.",
-  "Too many requests. Please try again later.":
-      "Слишком много запросов. Попробуй чуть позже.",
-  "Check the code or request a new one.": "Проверь код или запроси новый.",
-  "Enter your email address.": "Введи адрес электронной почты.",
-  "Enter all six digits.": "Введи все шесть цифр.",
-  "Could not connect. Please try again.":
-      "Не удалось подключиться. Попробуй ещё раз.",
-  "We will send you a code to confirm your address.":
-      "Пришлём код, чтобы подтвердить адрес.",
-  "Enter the code we sent to {email}.": "Введи код из письма для {email}.",
   "Message friends, share photos and send voice notes.":
       "Общайся с друзьями, делись фотографиями и отправляй голосовые.",
   "Waiting for a connection": "Ждём подключения",

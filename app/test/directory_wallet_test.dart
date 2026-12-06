@@ -114,6 +114,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(saved, {'accent': 'Violet', 'messageSize': 20});
   });
+  test('Manual public HTTP entries stay out of automatic routes', () async {
+    final net = DirectoryFixture();
+    net.reply = {'network':network,'version':1,'nodes':[], 'manualNodes':['http://203.18.98.57:8787']};
+    await net.refreshDirectory(force:true);
+    expect(net.suggestedManual,['http://203.18.98.57:8787']);
+    expect(net.candidates,net.peers);
+    for(final address in ['http://127.0.0.1','http://192.168.3.1','http://10.1.1.1','http://user@203.18.98.57:8787','http://203.18.98.57/path']) {
+      expect(()=>manualDirectoryNodes({'nodes':[], 'manualNodes':[address]}),throwsFormatException);
+    }
+  });
   test('Directory coalesces, retries on schedule, caches success and preserves manual peers', () async {
     final net = DirectoryFixture();
     await Future.wait([net.refreshDirectory(), net.refreshDirectory()]);

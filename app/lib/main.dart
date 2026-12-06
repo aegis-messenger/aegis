@@ -7,7 +7,6 @@ import 'package:video_player/video_player.dart';
 import 'android_delivery.dart';
 import 'history_search.dart';
 import 'l10n.dart';
-import 'email_registration.dart';
 import 'recovery_page.dart';
 import 'release_update.dart';
 import 'app_lock.dart';
@@ -570,12 +569,6 @@ class _Shell extends State<Shell> {
   Future<void> enter(bool create) async {
     if (create) {
       final words = newPhrase();
-      final account = await Account.restore(words);
-      if (!mounted) return;
-      final verified = await openPage<bool>(
-        (_) => EmailRegistrationPage(account, EmailRegistration.configured()),
-      );
-      if (verified != true || !mounted) return;
       final confirmed = await openPage<bool>(
         (_) => RecoveryPage(words, registration: true),
       );

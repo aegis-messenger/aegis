@@ -51,6 +51,35 @@ List<String> parseDirectory(dynamic data) {
   return nodes.toList();
 }
 
+// These operators have no TLS endpoint. Show the address for an explicit
+// manual route selection, but never connect to it during directory refresh.
+List<String> manualDirectoryNodes(dynamic data) {
+  final values = data['manualNodes'] ?? const [];
+  if (values is! List || data['nodes'].length + values.length > 12) {
+    throw const FormatException('Invalid node directory');
+  }
+  final nodes = <String>{};
+  for (final value in values) {
+    final uri = value is String && value.length <= 2048
+        ? Uri.tryParse(value)
+        : null;
+    final ip = uri == null ? null : InternetAddress.tryParse(uri.host);
+    if (uri == null ||
+        uri.scheme != 'http' ||
+        ip == null ||
+        ip.type != InternetAddressType.IPv4 ||
+        ip.address != uri.host ||
+        !publicAddress(ip) ||
+        uri.port < 1 ||
+        uri.port > 65535 ||
+        (value != uri.origin && value != '${uri.origin}/')) {
+      throw const FormatException('Invalid manual node');
+    }
+    nodes.add(uri.origin);
+  }
+  return nodes.toList();
+}
+
 // Resolve public directory hosts before connecting and pin the resulting IP for this socket.
 bool publicAddress(InternetAddress address) {
   final b = address.rawAddress;

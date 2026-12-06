@@ -181,6 +181,34 @@ class _NodesPageState extends State<NodesPage> {
                 : () => setState(() => peers.add(TextEditingController())),
           ),
           const SizedBox(height: 16),
+          if (enabled)
+            for (final address in net.suggestedManual)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(address),
+                subtitle: Text(
+                  context.tr(
+                    'Manual HTTP node. The connection to this node uses no TLS.',
+                  ),
+                ),
+                trailing: TextButton(
+                  onPressed:
+                      peers.length >= 12 ||
+                          peers.any((c) => c.text.trim() == address)
+                      ? null
+                      : () => setState(() {
+                          final empty = peers
+                              .where((c) => c.text.trim().isEmpty)
+                              .firstOrNull;
+                          if (empty == null) {
+                            peers.add(TextEditingController(text: address));
+                          } else {
+                            empty.text = address;
+                          }
+                        }),
+                  child: Text(context.tr('Add node')),
+                ),
+              ),
           if (!widget.bootstrap) ...[
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -205,7 +233,7 @@ class _NodesPageState extends State<NodesPage> {
                     'Directory unavailable. Using the last saved list.',
                   ),
                 ),
-              if (net.discovered.isEmpty)
+              if (net.discovered.isEmpty && net.suggestedManual.isEmpty)
                 Text(
                   context.tr(
                     'No public nodes listed yet. Add a manual node to connect.',

@@ -110,11 +110,15 @@ class Messenger {
     final cached = state['directoryCache'];
     if (cached is Map && cached['time'] is int) {
       try {
-        net.discovered = parseDirectory({
+        final directory = {
           'version': 1,
           'network': network,
           'nodes': cached['nodes'],
-        });
+          'manualNodes': cached['manualNodes'],
+        };
+        final discovered = parseDirectory(directory);
+        net.suggestedManual = manualDirectoryNodes(directory);
+        net.discovered = discovered;
         net.lastUpdate = DateTime.fromMillisecondsSinceEpoch(cached['time']);
       } on FormatException {
         /* A fresh directory replaces invalid cache data. */
@@ -167,6 +171,7 @@ class Messenger {
       state['directoryCache'] = {
         'time': net.lastUpdate!.millisecondsSinceEpoch,
         'nodes': net.discovered,
+        'manualNodes': net.suggestedManual,
       };
     }
     final path = '${home.path}/client.box';
