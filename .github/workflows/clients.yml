@@ -111,7 +111,7 @@ jobs:
           test -n "$expected"
           for apk in app/build/app/outputs/flutter-apk/*-release.apk; do
             "$apksigner" verify --print-certs "$apk"
-            actual=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr 'A-F' 'a-f')
+            actual=$("$apksigner" verify --print-certs "$apk" | sed -nE 's/.*certificate SHA-256 digest: //p' | head -1 | tr 'A-F' 'a-f')
             test "$actual" = "$expected"
           done
       - name: Build client
@@ -125,7 +125,14 @@ jobs:
           mkdir artifacts
           case "${{ matrix.target }}" in
             linux) tar -czf artifacts/aegis-linux-x64.tar.gz -C app/build/linux/x64/release/bundle . ;;
-            apk) cp app/build/app/outputs/flutter-apk/*-release.apk artifacts/ ;;
+            apk)
+              version=$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+$/\1/p' app/pubspec.yaml)
+              test -n "$version"
+              for apk in app/build/app/outputs/flutter-apk/*-release.apk; do
+                abi=$(basename "$apk" | sed -E 's/^app-(.*)-release\.apk$/\1/')
+                cp "$apk" "artifacts/Aegis-$version-android-$abi.apk"
+              done
+              ;;
             ios) ditto -c -k --keepParent app/build/ios/iphoneos/Runner.app artifacts/aegis-ios-unsigned.zip ;;
             macos) ditto -c -k --keepParent app/build/macos/Build/Products/Release/*.app artifacts/aegis-macos.zip ;;
             windows) 7z a -tzip artifacts/aegis-windows-x64.zip ./app/build/windows/x64/runner/Release/* ;;
@@ -204,11 +211,10 @@ jobs:
           test -n "$version"
           test "$(git log -1 --format=%s)" = "Release Aegis $version"
           mkdir downloads
-          cp builds/client-{Linux,Windows,macOS,iOS}/* builds/node-*/* downloads/
+          cp builds/client-{Linux,Windows,macOS,iOS,Android}/* builds/node-*/* downloads/
           cp README.md README.ru.md LICENSE install.sh downloads/
           tar -czf downloads/recovery-results.tar.gz -C builds/recovery-results .
           (cd downloads && sha256sum * > ../SHA256SUMS)
-          # Attach the locally signed Android packages and refresh checksums before publishing.
           mv SHA256SUMS downloads/
           tag="v$version"
           notes="packaging/releases/$version/notes.md"

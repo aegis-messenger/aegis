@@ -32,6 +32,7 @@ import 'live_emoji.dart';
 import 'nodes_page.dart';
 import 'node_directory.dart';
 import 'archive_net.dart';
+import 'localized_issue.dart';
 import 'account_data.dart';
 import 'sections.dart';
 import 'social_images.dart';
@@ -722,7 +723,7 @@ class _Shell extends State<Shell> {
 
   Future<void> myQr() async {
     final code = friendCode(await model!.invite());
-    final png = await renderFriendQr(code);
+    final qr = FriendQr.encode(code);
     if (!mounted) return;
     final action = await openPage<String>(
       (ctx) => DetailPage(
@@ -733,9 +734,8 @@ class _Shell extends State<Shell> {
             children: [
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
-                child: Image.memory(
-                  png,
-                  filterQuality: FilterQuality.none,
+                child: FriendQrView(
+                  qr,
                   semanticLabel: context.tr('Invitation QR code'),
                 ),
               ),
@@ -766,6 +766,7 @@ class _Shell extends State<Shell> {
     );
     if (action == 'copy') await Clipboard.setData(ClipboardData(text: code));
     if (action == 'save') {
+      final png = await renderFriendQr(code);
       await FilePicker.platform.saveFile(
         fileName: 'aegis-friend.png',
         type: FileType.custom,
@@ -918,7 +919,11 @@ class _Shell extends State<Shell> {
     if (profile.username.isEmpty) {
       throw const FormatException('Choose a username for the bot');
     }
-    await m.sync();
+    try {
+      await m.sync();
+    } on LocalizedIssue catch (e) {
+      if (e.message != 'Publication deferred') rethrow;
+    }
     await m.loadProfiles();
     if (m.addressFor(profile.username) != null) {
       throw const FormatException('This username is already taken');
@@ -932,23 +937,31 @@ class _Shell extends State<Shell> {
       archive: bot.archiveKey,
     );
     final tx = await bot.sign('profile', profileTopic, record.encode());
-    await m.net.publish(tx);
-    // Keep the token even if the node is slow to show the new head: losing it
-    // would make the freshly published bot unrecoverable.
+    // Keep the token before touching the network. A node outage must not make
+    // the freshly generated bot unrecoverable.
     await vault.write(key: 'aegis.bot.${bot.address}', value: phrase);
     final bots = List<String>.from(m.state['bots'] as List? ?? const []);
     if (!bots.contains(bot.address)) bots.add(bot.address);
     m.state['bots'] = bots;
-    await m.save();
+    // The signed profile stays in the durable outbox. sync() retries it after
+    // the connection returns instead of losing it with the error dialog.
+    await m.enqueue([tx]);
+    var deferred = false;
+    try {
+      await m.net.publish(tx);
+    } on LocalizedIssue catch (e) {
+      if (e.message != 'Publication deferred') rethrow;
+      deferred = true;
+    }
     await m.net.refresh();
     await m.loadProfiles();
-    if (!m.net.heights.containsKey(id(tx))) {
-      throw StateError('The node has not confirmed the profile yet');
-    }
     if (!mounted) return;
+    final warning = deferred || !m.net.heights.containsKey(id(tx))
+        ? '\n\n${context.tr('The bot profile will be published when a node is available.')}'
+        : '';
     await display(
       context.tr('Bot token'),
-      '${botToken(phrase)}\n\n${context.tr('Anyone with this token can run the bot. Keep it private.')}',
+      '${botToken(phrase)}\n\n${context.tr('Anyone with this token can run the bot. Keep it private.')}$warning',
     );
   }
 

@@ -506,6 +506,8 @@ const _russian = <String, String>{
   'Bot token': 'Токен бота',
   'Create bot': 'Создать бота',
   'Bot name': 'Имя бота',
+  'The bot profile will be published when a node is available.':
+      'Профиль бота будет опубликован, когда появится доступный узел.',
   'Choose a username for the bot': 'Выберите юзернейм для бота',
   'This account is not a bot': 'Этот аккаунт не является ботом',
   'This bot has no archive key': 'У бота нет ключа архива',

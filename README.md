@@ -1,6 +1,6 @@
-# Aegis 0.4.0 for Android
+# Aegis 0.4.1 for Android
 
-[Download Android 0.4.0](https://github.com/aegis-messenger/aegis/releases/tag/v0.4.0)
+[Download Android 0.4.1](https://github.com/aegis-messenger/aegis/releases/tag/v0.4.1)
 
 Export local chats with **Settings → Export chats** before switching preview builds, then restore them with **Import chats** on the welcome screen. Android may reject an in-place update when the CI signing certificate changes; in that case keep your 24 words, remove the old preview build, and restore the account. Keep the old app while the chat owner admits the new device. Tap the handset in a two-person chat to place an audio or video call. Direct calls disclose network addresses to the peer. Settings supports an optional TURN server for restrictive networks. The attachment menu supports gallery videos and round video notes, with inline playback and optional preloading.
 
@@ -8,20 +8,22 @@ Start a direct chat by `@username` without an invitation code: the recipient acc
 
 Enable **Settings → Background delivery** and grant Android notification permission. The foreground service receives archive WebSocket events and syncs verified messages after the task is dismissed. Reopening the app is required after a force stop. Doze and loss of connectivity can delay delivery. The monochrome Android interface is available in the dark Jade theme.
 
-Android client for 0.4.0 nodes. Outgoing text stays visible while offline and survives restarts. Drafts, pinned chats and read positions are saved on the device. Use the reply arrow to quote a message. Search within the open chat or across conversations from the inbox. Tap a result or a quote to open the original message. Account creation works offline. Existing accounts can restore with their recovery phrase.
+Android client for 0.4.1 nodes. Outgoing text stays visible while offline and survives restarts. Drafts, pinned chats and read positions are saved on the device. Use the reply arrow to quote a message. Search within the open chat or across conversations from the inbox. Tap a result or a quote to open the original message. Account creation works offline. Existing accounts can restore with their recovery phrase.
 
 
 English · [Русский](README.ru.md)
 
 Aegis is a prototype messenger for verifiable history recovery. With your 24 words and a second synchronized archive, you can recover confirmed chats and media after the original archive goes offline. Independent nodes store encrypted messages and media chunks directly in blocks. The client downloads headers, checks inclusion and signatures, and retrieves media on demand. Profiles, messages and media are free to publish and retrieve at zero balance. Upgrade the node and client together. Version 2 blocks preserve historical balances and use the existing archive and recovery words.
 
+**0.4.1.** The Android APK is signed with Aegis's permanent release certificate. On the welcome and recovery screens you can enter an archive node before creating or restoring an account. Bot creation survives a node outage: the token is saved before publication and the signed profile is retried from the outbox. The My QR code screen paints the invitation directly, avoiding corrupted GPU captures on some Android devices.
+
 **0.4.0.** Start a personal chat by `@username` without an invitation code; the recipient accepts it automatically in the background. Create a bot under **Profile → Bots**, copy its token, and run the separate [Aegis Bots](https://github.com/aegis-messenger/aegis-bots) library on your own server. **Settings → Export chats** writes a phrase-encrypted `.aegis` file, and **Import chats** restores it on a new build. Update archive nodes first.
 
 **0.2.1.** Update archive nodes first. Clients use the WebSocket endpoint `/ws` for all archive reads and writes, including Tor routes. Reverse proxies must forward WebSocket upgrades. Existing REST endpoints remain available. In Contacts, find a confirmed @username and send a request. The recipient accepts it in Contacts. Opening this version registers the contact encryption key for existing usernames. Settings → App lock enables a local PIN and optional biometric unlock on supported devices.
 
-## Download 0.4.0
+## Download 0.4.1
 
-Download the Android APK, desktop client for your platform, or standalone archive node from [GitHub Releases](https://github.com/aegis-messenger/aegis/releases/tag/v0.4.0). The APK supports ARM64 and x86-64. Keep your recovery words when updating. Preview APKs signed by another machine have a different certificate. The iOS device bundle requires signing in Xcode. The macOS app has no Developer ID notarization. Verify a download against `SHA256SUMS`.
+Download the Android APK, desktop client for your platform, or standalone archive node from [GitHub Releases](https://github.com/aegis-messenger/aegis/releases/tag/v0.4.1). The APK supports ARM64 and x86-64. Keep your recovery words when updating. Preview APKs signed by another machine have a different certificate. The iOS device bundle requires signing in Xcode. The macOS app has no Developer ID notarization. Verify a download against `SHA256SUMS`.
 
 **Updates.** In Settings → Updates you can enable daily downloads from GitHub using the configured connection. The client verifies the package SHA-256. Restart on Linux or Windows to activate. Android opens the system installer. On macOS extract and replace the app. iOS requires manual signing. Android 0.1.0 used a temporary CI key. Save your words and sync pending messages before switching keys.
 
@@ -30,7 +32,7 @@ Download the Android APK, desktop client for your platform, or standalone archiv
 Run this command on a Linux host with Bash, curl, flock, Python 3.10+ with venv and systemd. The installer uses sudo for system installation.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/aegis-messenger/aegis/v0.4.0/install.sh) --ref v0.4.0
+bash <(curl -fsSL https://raw.githubusercontent.com/aegis-messenger/aegis/v0.4.1/install.sh) --ref v0.4.1
 ```
 
 The service starts on `127.0.0.1:8787`. Check it with `curl -fsS http://127.0.0.1:8787/info` or `systemctl status aegis-node`. Edit `/etc/default/aegis-node` to configure the listen address, port and peers, then run `sudo systemctl restart aegis-node`. Rerunning the installer retains the ledger and miner key in `/var/lib/aegis-node` and preserves your configuration. To install without a service, append `--standalone "$HOME/aegis-node"`. Use `--ref COMMIT` to install a specific source revision.

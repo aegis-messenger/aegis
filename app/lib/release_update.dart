@@ -6,7 +6,7 @@ import 'package:socks5_proxy/socks_client.dart';
 
 import 'archive_net.dart';
 
-const clientVersion = '0.4.0';
+const clientVersion = '0.4.1';
 const releaseRepository = 'aegis-messenger/aegis';
 
 bool newerRelease(String tag, String current) {

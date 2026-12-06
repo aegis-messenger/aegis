@@ -27,7 +27,10 @@ void main() {
       ];
       final invite = base64UrlEncode(utf8.encode(jsonEncode(card)));
       final code = friendCode(invite);
+      final qr = FriendQr.encode(code);
+      expect(qr.width, qr.height);
       final png = await renderFriendQr(code);
+      expect(png.take(8).toList(), [137, 80, 78, 71, 13, 10, 26, 10]);
       expect(invitationFromCode(await scanFriendQr(png)), invite);
       final asset = await rootBundle.load('assets/stickers/love.png');
       final art = await stickerImage(Uint8List.sublistView(asset));
