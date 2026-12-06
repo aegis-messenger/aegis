@@ -172,18 +172,15 @@ class Messenger {
 
   /// Encrypts the local chat database with the account's recovery phrase so
   /// the same chats can be opened by a newer Aegis build on another device.
-  Future<String> exportTransfer({Map<String, String> secrets = const {}}) async {
+  Future<String> exportTransfer({
+    Map<String, String> secrets = const {},
+  }) async {
     final files = <String, Uint8List>{};
     for (final name in transferFiles) {
       final file = File('${home.path}/$name');
       if (await file.exists()) files[name] = await file.readAsBytes();
     }
-    return encodeChatTransfer(
-      account,
-      deviceSecret,
-      files,
-      secrets: secrets,
-    );
+    return encodeChatTransfer(account, deviceSecret, files, secrets: secrets);
   }
 
   static Future<ChatTransfer> importTransfer(
@@ -483,7 +480,7 @@ class Messenger {
   }
 
   Iterable<Json> _requests({required bool incoming}) {
-    final peers = groups.values.where(deviceInChat).map(directPeer).toSet();
+    final peers = groups.values.map(directPeer).whereType<String>().toSet();
     final confirmed = events;
     final declined = {
       for (final e in confirmed.where((e) => e['type'] == 'contactDeclined'))
@@ -587,6 +584,7 @@ class Messenger {
   );
 
   bool _autoAccepting = false;
+
   /// Direct user chats need no visible invitation or confirmation step. When
   /// both sides write at once, the lexicographically smaller address creates
   /// the group, so only one chat is produced.
@@ -596,9 +594,7 @@ class Messenger {
     try {
       for (final request in contactRequests.toList()) {
         final peer = request['from'] as String;
-        if (groups.values.any(
-          (g) => directPeer(g) == peer && deviceInChat(g),
-        )) {
+        if (groups.values.any((g) => directPeer(g) == peer)) {
           continue;
         }
         if (_awaitingPeer(peer) && account.address.compareTo(peer) > 0) {
