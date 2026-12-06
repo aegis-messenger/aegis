@@ -9,8 +9,20 @@ final _invalidName = RegExp(r'[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]');
 
 class PublicProfile {
   final String username, name;
-  const PublicProfile(this.username, this.name);
-  factory PublicProfile.create(String username, String name) {
+  final bool bot;
+  final String archive;
+  const PublicProfile(
+    this.username,
+    this.name, {
+    this.bot = false,
+    this.archive = '',
+  });
+  factory PublicProfile.create(
+    String username,
+    String name, {
+    bool bot = false,
+    String archive = '',
+  }) {
     final handle = username
         .trim()
         .replaceFirst(RegExp(r'^@'), '')
@@ -28,22 +40,43 @@ class PublicProfile {
         'Enter a name of 1–80 characters without control characters.',
       );
     }
-    return PublicProfile(handle, display);
+    final key = archive.trim().toLowerCase();
+    if (bot && !_address.hasMatch(key)) {
+      throw const FormatException('Invalid bot archive key');
+    }
+    return PublicProfile(handle, display, bot: bot, archive: key);
   }
-  String encode() => base64Encode(utf8.encode(jsonEncode([username, name])));
+  String encode() => base64Encode(
+    utf8.encode(
+      jsonEncode(
+        bot
+            ? [username, name, true, archive]
+            : [username, name],
+      ),
+    ),
+  );
   factory PublicProfile.decode(String data) {
     if (data.length > 2048) {
       throw const FormatException('Profile is too large');
     }
     final pair = jsonDecode(utf8.decode(base64Decode(data)));
     if (pair is! List ||
-        pair.length != 2 ||
+        (pair.length != 2 && pair.length != 4) ||
         pair[0] is! String ||
-        pair[1] is! String) {
+        pair[1] is! String ||
+        (pair.length == 4 && pair[2] is! bool) ||
+        (pair.length == 4 && pair[3] is! String)) {
       throw const FormatException('Invalid profile record');
     }
-    final profile = PublicProfile.create(pair[0], pair[1]);
-    if (pair[0] != profile.username || pair[1] != profile.name) {
+    final profile = PublicProfile.create(
+      pair[0],
+      pair[1],
+      bot: pair.length == 4 ? pair[2] as bool : false,
+      archive: pair.length == 4 ? pair[3] as String : '',
+    );
+    if (pair[0] != profile.username ||
+        pair[1] != profile.name ||
+        (pair.length == 4 && pair[3] != profile.archive)) {
       throw const FormatException('Invalid profile record');
     }
     return profile;

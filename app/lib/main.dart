@@ -14,6 +14,7 @@ import 'app_lock.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -293,7 +294,7 @@ class _Shell extends State<Shell> {
       if (scope != null && scope != g['chat']) continue;
       final title = m.chatTitle(g, contactLabel: context.tr('Contact'));
       for (final e in m.history(g['chat']).reversed) {
-        if (e['type'] == 'text') {
+        if (e['type'] == 'text' || e['type'] == 'botText') {
           entries.add((chat: g['chat'] as String, title: title, message: e));
         }
       }
@@ -591,21 +592,37 @@ class _Shell extends State<Shell> {
 
   Future<void> newChat() async {
     final fields = await inputPage(context.tr('New chat'), [
-      InputField(context.tr('Chat name')),
+      InputField(context.tr('Name or @username')),
       InputField(
-        context.tr('Invitations from friends'),
+        context.tr('Invitations for a group'),
         lines: 4,
         hint: context.tr(
-          'Paste an invitation, or leave this empty for a chat with yourself.',
+          'A direct chat only needs an @username. Paste invitations to create a group, or leave both fields empty for personal notes.',
         ),
       ),
     ], submit: context.tr('Create chat'));
     if (fields == null || fields.first.isEmpty) return;
     closeStickers();
-    selected = await model!.createChat(
-      fields.first,
-      fields.last.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList(),
-    );
+    final invites = fields.last
+        .split(RegExp(r'\s+'))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final first = fields.first.trim();
+    if (invites.isEmpty && first.startsWith('@')) {
+      await model!.sync();
+      final found = model!.addressFor(first);
+      if (found == null) throw const FormatException('Username not found');
+      selected = await model!.requestContact(first, found);
+      section = Section.chats;
+      await model!.sync();
+      if (selected == null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.tr('Contact request sent'))),
+        );
+      }
+      return;
+    }
+    selected = await model!.createChat(first, invites);
     await model!.sync();
   }
 
@@ -803,6 +820,171 @@ class _Shell extends State<Shell> {
     selected = await m.addFriend(code);
     section = Section.chats;
     await m.sync();
+  }
+
+  Future<void> manageBots() async {
+    final m = model!;
+    await m.sync();
+    await m.loadProfiles();
+    while (mounted) {
+      final bots = (m.state['bots'] as List? ?? const []).cast<String>();
+      final action = await openPage<String>(
+        (ctx) => DetailPage(
+          title: Text(context.tr('Bots')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                context.tr(
+                  'Create a bot, copy its token, and run the Aegis Bot library on your own server. Bots chat without invitations.',
+                ),
+              ),
+              const SizedBox(height: 12),
+              for (final address in bots)
+                ListTile(
+                  title: Text(m.profiles[address]?.label ?? address),
+                  subtitle: Text(address),
+                  onTap: () => Navigator.pop(ctx, 'open:$address'),
+                  trailing: IconButton(
+                    tooltip: context.tr('Bot token'),
+                    icon: const Icon(Icons.key_outlined),
+                    onPressed: () => Navigator.pop(ctx, 'token:$address'),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, 'create'),
+                icon: const Icon(Icons.add),
+                label: Text(context.tr('Create bot')),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (action == null || !mounted) return;
+      if (action == 'create') {
+        await createBot();
+        continue;
+      }
+      final address = action.split(':').last;
+      if (action.startsWith('open:')) {
+        selected = await m.startBot(address);
+        section = Section.chats;
+        return;
+      }
+      if (action.startsWith('token:')) {
+        final phrase = await vault.read(key: 'aegis.bot.$address');
+        if (phrase != null) {
+          await display(
+            context.tr('Bot token'),
+            '${botToken(phrase)}\n\n${context.tr('Anyone with this token can run the bot. Keep it private.')}',
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> createBot() async {
+    final m = model!;
+    final fields = await inputPage(context.tr('Create bot'), [
+      InputField(context.tr('Bot name')),
+      InputField(context.tr('Username'), hint: '@name_bot'),
+    ], submit: context.tr('Create bot'));
+    if (fields == null) return;
+    final profile = PublicProfile.create(fields[1], fields[0]);
+    if (profile.username.isEmpty) {
+      throw const FormatException('Choose a username for the bot');
+    }
+    await m.sync();
+    await m.loadProfiles();
+    if (m.addressFor(profile.username) != null) {
+      throw const FormatException('This username is already taken');
+    }
+    final phrase = newPhrase();
+    final bot = await Account.restore(phrase);
+    final record = PublicProfile.create(
+      profile.username,
+      profile.name,
+      bot: true,
+      archive: bot.archiveKey,
+    );
+    final tx = await bot.sign('profile', profileTopic, record.encode());
+    await m.net.publish(tx);
+    // Keep the token even if the node is slow to show the new head: losing it
+    // would make the freshly published bot unrecoverable.
+    await vault.write(key: 'aegis.bot.${bot.address}', value: phrase);
+    final bots = List<String>.from(m.state['bots'] as List? ?? const []);
+    if (!bots.contains(bot.address)) bots.add(bot.address);
+    m.state['bots'] = bots;
+    await m.save();
+    await m.net.refresh();
+    await m.loadProfiles();
+    if (!m.net.heights.containsKey(id(tx))) {
+      throw StateError('The node has not confirmed the profile yet');
+    }
+    if (!mounted) return;
+    await display(
+      context.tr('Bot token'),
+      '${botToken(phrase)}\n\n${context.tr('Anyone with this token can run the bot. Keep it private.')}',
+    );
+  }
+
+  Future<void> exportChats() async {
+    final m = model!;
+    await m.sync();
+    final secrets = <String, String>{};
+    for (final address in (m.state['bots'] as List? ?? const []).cast<String>()) {
+      final token = await vault.read(key: 'aegis.bot.$address');
+      if (token != null) secrets['aegis.bot.$address'] = token;
+    }
+    final wire = await m.exportTransfer(secrets: secrets);
+    final path = await FilePicker.platform.saveFile(
+      dialogTitle: context.tr('Export chats'),
+      fileName: 'aegis-chats.aegis',
+      type: FileType.custom,
+      allowedExtensions: ['aegis'],
+      bytes: Uint8List.fromList(utf8.encode(wire)),
+    );
+    if (path != null && mounted) {
+      await display(
+        context.tr('Chats exported'),
+        context.tr('Open this file on the new Aegis build with Import chats.'),
+        copy: false,
+      );
+    }
+  }
+
+  Future<void> importChats() async {
+    final words = await openPage<String>((_) => const RestorePage());
+    if (words == null) return;
+    final file = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['aegis'],
+      withData: true,
+    );
+    if (file == null) return;
+    final path = file.files.single.path;
+    final bytes = file.files.single.bytes ??
+        (path == null ? null : await File(path).readAsBytes());
+    if (bytes == null) {
+      throw const FormatException('Could not read the chat file');
+    }
+    final account = await Account.restore(words);
+    final support = await getApplicationSupportDirectory();
+    final transfer = await Messenger.importTransfer(
+      words,
+      Directory('${support.path}/${account.address}'),
+      utf8.decode(bytes),
+    );
+    await vault.write(
+      key: 'device.${account.address}',
+      value: base64Encode(transfer.deviceSecret),
+    );
+    for (final entry in transfer.secrets.entries) {
+      await vault.write(key: entry.key, value: entry.value);
+    }
+    await _login(words);
   }
 
   List<StickerChoice> savedStickers(Messenger m) {
@@ -1033,11 +1215,19 @@ class _Shell extends State<Shell> {
         final found = m.addressFor(query);
         if (found == null) throw const FormatException('Username not found');
         if (!mounted) return;
+        final profile = m.profiles[found]!;
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: Text(m.profiles[found]!.label),
-            content: SelectableText(found),
+            title: Text(profile.label),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (profile.bot) Text(ctx.tr('Bot')),
+                SelectableText(found),
+              ],
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -1045,7 +1235,7 @@ class _Shell extends State<Shell> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text(ctx.tr('Add contact')),
+                child: Text(ctx.tr(profile.bot ? 'Open bot chat' : 'Add contact')),
               ),
             ],
           ),
@@ -1127,6 +1317,10 @@ class _Shell extends State<Shell> {
         }
       case 'sessions':
         await openPage<void>((_) => SessionsPage(m.sessions));
+      case 'bots':
+        await manageBots();
+      case 'exportChats':
+        await exportChats();
       case 'recovery':
         final phrase = await vault.read(key: 'aegis.phrase');
         if (phrase != null) {
@@ -1505,6 +1699,10 @@ class _Shell extends State<Shell> {
                     onPressed: busy ? null : () => run(() => enter(false)),
                     child: Text(context.tr('Restore with words')),
                   ),
+                  TextButton(
+                    onPressed: busy ? null : () => run(importChats),
+                    child: Text(context.tr('Import chats')),
+                  ),
                 ],
               ),
             ),
@@ -1600,6 +1798,7 @@ class _Shell extends State<Shell> {
 
   Widget conversation(Messenger m, Json g, bool wide) {
     final history = m.history(g['chat']);
+    final bot = m.isBotChat(g);
     final writable = m.deviceInChat(g);
     final memberCount = (g['members'] as List)
         .map((v) => v['account'])
@@ -1668,7 +1867,9 @@ class _Shell extends State<Shell> {
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           subtitle: Text(
-            memberCount == 2
+            bot
+                ? context.tr('Bot')
+                : memberCount == 2
                 ? context.tr('Personal chat')
                 : memberCount == 1
                 ? context.tr('Personal notes')
@@ -1677,7 +1878,7 @@ class _Shell extends State<Shell> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (delivery.calls?.peers(g).isNotEmpty == true)
+              if (!bot && delivery.calls?.peers(g).isNotEmpty == true)
                 PopupMenuButton<bool>(
                   tooltip: context.tr('Call'),
                   icon: const Icon(Icons.call_outlined),
@@ -1721,7 +1922,9 @@ class _Shell extends State<Shell> {
                     value: 'folder',
                     child: Text(context.tr('Move to folder')),
                   ),
-                  if (writable && g['owner'] == m.account.address) ...[
+                  if (!bot &&
+                      writable &&
+                      g['owner'] == m.account.address) ...[
                     PopupMenuItem(
                       value: 'add',
                       child: Text(context.tr('Add device')),
@@ -1795,7 +1998,9 @@ class _Shell extends State<Shell> {
                                   await m.discardFailed(e['event']);
                                 })
                               : null,
-                          quoted: e['type'] == 'text' && e['target'] is String
+                          quoted:
+                              (e['type'] == 'text' || e['type'] == 'botText') &&
+                                  e['target'] is String
                               ? quote(e['target'])
                               : null,
                           jump: original == null
@@ -1821,7 +2026,7 @@ class _Shell extends State<Shell> {
                           play: busy || e['height'] == null
                               ? null
                               : () => run(() => play(e)),
-                          react: busy || !writable
+                          react: busy || !writable || bot
                               ? null
                               : () => run(() async {
                                   final r = await ask(
@@ -1936,7 +2141,7 @@ class _Shell extends State<Shell> {
                     child: Row(
                       children: [
                         PopupMenuButton<String>(
-                          enabled: !busy && !recording,
+                          enabled: !bot && !busy && !recording,
                           tooltip: context.tr('Attachment'),
                           icon: const Icon(Icons.attach_file),
                           onSelected: (k) => run(() => attach(g, k)),
@@ -1963,7 +2168,7 @@ class _Shell extends State<Shell> {
                         IconButton(
                           tooltip: context.tr('Stickers'),
                           icon: const Icon(Icons.sticky_note_2_outlined),
-                          onPressed: busy || recording
+                          onPressed: busy || recording || bot
                               ? null
                               : () {
                                   FocusScope.of(context).unfocus();
@@ -2033,7 +2238,7 @@ class _Shell extends State<Shell> {
                           : context.tr('Record voice message'),
                       onPressed: send
                           ? (staging ? null : () => post(m, g, v.text))
-                          : (busy ? null : () => run(() => voice(g))),
+                          : (busy || bot ? null : () => run(() => voice(g))),
                       icon: Icon(
                         send
                             ? Icons.arrow_upward_rounded

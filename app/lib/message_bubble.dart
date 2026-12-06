@@ -105,14 +105,17 @@ class MessageBubble extends StatelessWidget {
                       key: event['body'] as String,
                       art: event['art'] as String?,
                     ))
-                  else if (event['type'] == 'text' &&
+                  else if ((event['type'] == 'text' ||
+                          event['type'] == 'botText') &&
                       liveEmoji.contains(event['body']))
                     LiveEmoji(
                       event['body'],
                       motion: motion,
                       size: messageSize * 2.5,
                     )
-                  else if (event['type'] == 'text' && minimal)
+                  else if ((event['type'] == 'text' ||
+                          event['type'] == 'botText') &&
+                      minimal)
                     Text(
                       event['body'],
                       style: theme.textTheme.bodyLarge?.copyWith(
@@ -120,7 +123,8 @@ class MessageBubble extends StatelessWidget {
                         fontSize: messageSize,
                       ),
                     )
-                  else if (event['type'] == 'text')
+                  else if (event['type'] == 'text' ||
+                      event['type'] == 'botText')
                     SelectableText(
                       event['body'],
                       style: theme.textTheme.bodyLarge?.copyWith(
@@ -228,7 +232,7 @@ class MessageBubble extends StatelessWidget {
                   title: Text(ctx.tr('Reaction')),
                   onTap: () => Navigator.pop(ctx, 'react'),
                 ),
-              if (event['type'] == 'text')
+              if (event['type'] == 'text' || event['type'] == 'botText')
                 ListTile(
                   leading: const Icon(Icons.copy),
                   title: Text(ctx.tr('Copy')),

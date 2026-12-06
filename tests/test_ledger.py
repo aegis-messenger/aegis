@@ -97,6 +97,20 @@ class LedgerChecks(unittest.TestCase):
         self.chain.adopt(0,[fork.block(i+1) for i in range(len(fork.headers))])
         self.assertEqual(self.chain.state.handles, {"dima_new":self.b})
 
+    def test_bot_profiles_and_archives(self):
+        def profile(who, handle, bot, archive):
+            fields = [handle, "Echo bot", bot, archive]
+            payload = base64.b64encode(json.dumps(fields).encode()).decode()
+            return signed(self.keys[who], "profile", PROFILE_TOPIC, payload)
+        self.chain.mine(profile(0, "echo_bot", True, "a" * 64))
+        self.assertEqual(self.chain.state.handles, {"echo_bot": self.a})
+        with self.assertRaisesRegex(ValueError, "bot archive"):
+            self.chain.mine(profile(1, "other_bot", True, "not-a-key"))
+        for invalid in (1, "yes", None):
+            with self.assertRaisesRegex(ValueError, "bot flag"):
+                self.chain.mine(profile(1, "other_bot", invalid, "b" * 64))
+        self.chain.mine(profile(1, "plain", False, ""))
+
     def test_legacy_fees_and_free_blocks_replay_together(self):
         def legacy(height, parent, tx):
             header = [self.chain.headers[0][0], height, parent, digest(tx), topic_for(tx), self.a, 0]

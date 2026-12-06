@@ -22,6 +22,7 @@ String messagePreview(BuildContext context, Json? event) =>
             : 'GIF',
       'sticker' => context.tr(stickerPack[event?['body']] ?? 'Sticker'),
       'text' => event!['body'] as String,
+      'botText' => event!['body'] as String,
       _ => context.tr('No messages yet'),
     };
 

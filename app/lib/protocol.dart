@@ -32,6 +32,8 @@ String hash(List<int> bytes) => hashes.sha256.convert(bytes).toString();
 String id(Object obj) => hash(utf8.encode(jsonEncode(obj)));
 String inbox(String account) => id(['inbox', network, account]);
 String newPhrase() => bip39.entropyToMnemonic(hex(randomBytes(32)));
+String botToken(String phrase) =>
+    'aegis_${base64UrlEncode(unhex(bip39.mnemonicToEntropy(phrase))).replaceAll('=', '')}';
 
 Future<String> seal(SecretKey key, List<int> bytes, String context) async =>
     base64Encode(
@@ -56,8 +58,9 @@ Future<Uint8List> openBox(SecretKey key, String wire, String context) async =>
 
 class Account {
   final SimpleKeyPair wallet, recovery;
+  final SecretKey backupKey;
   final String address, archiveKey;
-  Account._(this.wallet, this.recovery, this.address, this.archiveKey);
+  Account._(this.wallet, this.recovery, this.backupKey, this.address, this.archiveKey);
   static Future<Account> restore(String words) async {
     if (!bip39.validateMnemonic(words) || words.split(' ').length != 24) {
       throw const FormatException(
@@ -71,9 +74,11 @@ class Account {
     )).extractBytes();
     final wallet = await _ed.newKeyPairFromSeed(await key('payments'));
     final recovery = await _dh.newKeyPairFromSeed(await key('history'));
+    final backup = SecretKey(await key('backup'));
     return Account._(
       wallet,
       recovery,
+      backup,
       hex((await wallet.extractPublicKey()).bytes),
       hex((await recovery.extractPublicKey()).bytes),
     );

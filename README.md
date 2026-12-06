@@ -4,6 +4,8 @@
 
 Install alongside 0.2.1 and restore archived history with your 24 words. Keep the old app while the chat owner admits the new device. Tap the handset in a two-person chat to place an audio or video call. Direct calls disclose network addresses to the peer. Settings supports an optional TURN server for restrictive networks. The attachment menu supports gallery videos and round video notes, with inline playback and optional preloading.
 
+Start a direct chat by `@username` without an invitation code: the recipient accepts it automatically in the background. Create a bot under **Profile → Bots**, copy its token, and run the separate [Aegis Bots](https://github.com/aegis-messenger/aegis-bots) library on your own server. **Settings → Export chats** writes a phrase-encrypted `.aegis` file; **Import chats** on the welcome screen restores it on a new build.
+
 Enable **Settings → Background delivery** and grant Android notification permission. The foreground service receives archive WebSocket events and syncs verified messages after the task is dismissed. Reopening the app is required after a force stop. Doze and loss of connectivity can delay delivery. The monochrome Android interface is available in the dark Jade theme.
 
 Android client for 0.2.1 nodes. Outgoing text stays visible while offline and survives restarts. Drafts, pinned chats and read positions are saved on the device. Use the reply arrow to quote a message. Search within the open chat or across conversations from the inbox. Tap a result or a quote to open the original message. Account creation works offline. Existing accounts can restore with their recovery phrase.
@@ -43,14 +45,17 @@ Aegis uses Russian on Russian-language devices and English by default on other d
 2. Write them down or select **Save phrase file** and choose where to save `aegis-recovery.txt`. The text file contains the words in plaintext. Anyone with a copy can read your archived chats and spend your test coins.
 3. Select **I saved my words**. Enter the two words requested by number and select **Create account** to finish. You can export your phrase again under **Profile → Recovery phrase**.
 4. On another device, select **Restore with words**. Enter the words in order or select **Open phrase file**. The client uses the numbers to reconstruct the phrase and checks its checksum. Recovery uses your saved words. History synchronisation requires a reachable archive node.
+5. To move the local database to a newer Aegis build, open **Settings → Export chats** and save the `.aegis` file. On the welcome screen choose **Import chats**, enter the same 24 words, and select the file. The export contains the encrypted client state, MLS database, composer state, device secret and local bot tokens; it does not contain the recovery phrase itself. Keep both the file and the words private.
 
 ## Chat and profile
 
-Use the compose button beside search to create a chat. A blank invitation field creates personal notes. Add a signed device invitation for each participant in a group. On desktop, the inbox and conversation appear side by side. Folders, reactions, GIFs, voice messages and video notes are available. Publication status shows the block number once confirmed.
+Use the compose button beside search to create a chat. Enter a name or start with `@username` for a direct chat; a direct chat needs no invitation or code. To create a group, paste one signed device invitation for each participant. A blank invitation field creates personal notes. On desktop, the inbox and conversation appear side by side. Folders, reactions, GIFs, voice messages and video notes are available. Publication status shows the block number once confirmed. Account requests from a known @username are accepted in the background, so the first message can be sent without a separate confirmation screen.
 
 To add a friend, open **Contacts → My QR code**. Show it to one person, save the PNG or copy the code. Your friend opens **Add friend by QR**, then takes a photo, opens the image or pastes the code. Aegis shows the address for confirmation. Generate a fresh invitation for each friend. Restoring an account recovers its contacts and history. Add the new device to the MLS chat to send new messages from it.
 
 The **Stickers** button opens a panel beside the composer. Choose one of six Miso stickers or use **From file** to preview and send a PNG or WebP. Custom stickers become static PNGs of up to 160 pixels and 14 KiB. Their encrypted image data is included in the chat archive. Your sent custom stickers become available under **My stickers**.
+
+Open **Profile → Bots** to create a bot. Aegis generates a separate account, publishes a bot profile with its archive key, and shows a token once. Keep the token secret: it can sign as the bot. The bot runs on your server with the [Aegis Bots](https://github.com/aegis-messenger/aegis-bots) Python library and handles text messages. Bot chats need no invitation and have no MLS state. See the bot repository for API documentation and a Docker template.
 
 Open **Profile → Name and @username** to publish a name. Display names can repeat. Optional usernames contain 3–32 letters, digits or underscores and start with a letter. Search ignores case. Publishing and renaming are free. Old names and their wallet addresses stay public in block history. Changing or releasing a username frees it for another account.
 

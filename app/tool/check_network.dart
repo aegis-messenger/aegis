@@ -434,22 +434,18 @@ Future<void> main() async {
     contactSender.net.peers = [mirror];
     await contactSender.requestContact('@AEGIS_TEST', reopened.account.address);
     await reopened.sync();
-    final firstRequest = reopened.contactRequests.singleWhere(
-      (e) => e['from'] == contactSender.account.address,
-    );
-    await reopened.declineContact(firstRequest);
+    await reopened.sync();
+    final direct =
+        reopened.groups.values.singleWhere(
+              (g) => reopened.directPeer(g) == contactSender.account.address,
+            )['chat']
+            as String;
     await contactSender.sync();
+    await reopened.sync();
     check(
       contactSender.sentRequests.isEmpty && reopened.contactRequests.isEmpty,
-      'contact decline missing',
+      'automatic direct chat left a pending request',
     );
-    await contactSender.requestContact('@AEGIS_TEST', reopened.account.address);
-    await reopened.sync();
-    final pending = reopened.contactRequests.singleWhere(
-      (e) => e['from'] == contactSender.account.address,
-    );
-    final direct = await reopened.acceptContact(pending);
-    await contactSender.sync();
     await contactSender.send(
       contactSender.groups[direct]!,
       'text',

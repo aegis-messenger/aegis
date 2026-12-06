@@ -11,6 +11,7 @@ import 'package:cryptography/cryptography.dart'
 import 'package:openmls/openmls.dart';
 
 import 'account_data.dart';
+import 'chat_transfer.dart';
 import 'sticker_data.dart';
 import 'friend_card.dart';
 import 'archive_net.dart';
@@ -28,6 +29,7 @@ class Messenger {
   final MlsEngine engine;
   final Directory home;
   final SecretKey localKey;
+  final Uint8List deviceSecret;
   final Json state;
   final ArchiveNet net;
   late final composer = ComposerStore(home, localKey, account.address);
@@ -52,6 +54,7 @@ class Messenger {
     this.engine,
     this.home,
     this.localKey,
+    this.deviceSecret,
     this.state,
     this.net,
   );
@@ -126,7 +129,15 @@ class Messenger {
     }
     net.headers = List<Tx>.from(state['headers']);
     net.heights = {for (final h in net.headers) h[3] as String: h[1] as int};
-    final model = Messenger._(account, engine, home, localKey, state, net);
+    final model = Messenger._(
+      account,
+      engine,
+      home,
+      localKey,
+      deviceSecret,
+      state,
+      net,
+    );
     await model.composer.load();
     // Rebuild from the existing signed outbox, including pre-preview messages.
     // Keep references to confirmed records for chain rollback without storing
@@ -157,6 +168,33 @@ class Messenger {
     }
     await model.save();
     return model;
+  }
+
+  /// Encrypts the local chat database with the account's recovery phrase so
+  /// the same chats can be opened by a newer Aegis build on another device.
+  Future<String> exportTransfer({Map<String, String> secrets = const {}}) async {
+    final files = <String, Uint8List>{};
+    for (final name in transferFiles) {
+      final file = File('${home.path}/$name');
+      if (await file.exists()) files[name] = await file.readAsBytes();
+    }
+    return encodeChatTransfer(
+      account,
+      deviceSecret,
+      files,
+      secrets: secrets,
+    );
+  }
+
+  static Future<ChatTransfer> importTransfer(
+    String phrase,
+    Directory home,
+    String wire,
+  ) async {
+    final account = await Account.restore(phrase);
+    final transfer = await decodeChatTransfer(account, wire);
+    await writeChatTransfer(home, transfer);
+    return transfer;
   }
 
   Future<void> _saving = Future.value();
@@ -304,6 +342,7 @@ class Messenger {
       } else if (allowed.contains("${e['from']}/${e['issuer']}") &&
           [
             'text',
+            'botText',
             'voice',
             'circle',
             'video',
@@ -324,6 +363,7 @@ class Messenger {
           allowed.contains("${e['from']}/${e['issuer']}") &&
           [
             'text',
+            'botText',
             'voice',
             'circle',
             'video',
@@ -365,6 +405,43 @@ class Messenger {
         .where((e) => e.value.username == handle)
         .firstOrNull
         ?.key;
+  }
+
+  bool isBotChat(Json group) => group['bot'] == true;
+
+  /// A bot is an ordinary account that publishes a bot profile. Its operator
+  /// receives a token and runs the public Bot API on their own server.
+  Future<String> startBot(String address) async {
+    final profile = profiles[address];
+    if (profile == null || !profile.bot) {
+      throw const FormatException('This account is not a bot');
+    }
+    if (profile.archive.length != 64) {
+      throw const FormatException('This bot has no archive key');
+    }
+    for (final group in groups.values) {
+      if (directPeer(group) == address && deviceInChat(group)) {
+        return group['chat'];
+      }
+    }
+    final gid = hex(randomBytes(32));
+    final chat = id([account.address, gid]);
+    final members = [
+      me,
+      {'account': address, 'archive': profile.archive, 'device': address},
+    ];
+    final txs = await envelopes({
+      'type': 'group',
+      'bot': true,
+      'direct': true,
+      'name': profile.label,
+      'owner': account.address,
+      'gid': gid,
+      'chat': chat,
+      'members': members,
+    }, members);
+    await enqueue(txs);
+    return chat;
   }
 
   String _contactTopic(String address) => id([network, 'contact-key', address]);
@@ -460,6 +537,7 @@ class Messenger {
     if ((state['blocked'] as List).contains(peer)) {
       throw const FormatException('This account is blocked');
     }
+    if (profiles[peer]?.bot == true) return startBot(peer);
     for (final group in groups.values) {
       if (directPeer(group) == peer && deviceInChat(group)) {
         return group['chat'];
@@ -502,6 +580,39 @@ class Messenger {
     final chat = await addFriend(code);
     await sync();
     return chat;
+  }
+
+  bool _awaitingPeer(String peer) => sentRequests.any(
+    (e) => e['issuer'] == state['device'] && e['chat'] == peer,
+  );
+
+  bool _autoAccepting = false;
+  /// Direct user chats need no visible invitation or confirmation step. When
+  /// both sides write at once, the lexicographically smaller address creates
+  /// the group, so only one chat is produced.
+  Future<void> _autoAcceptContacts() async {
+    if (_autoAccepting) return;
+    _autoAccepting = true;
+    try {
+      for (final request in contactRequests.toList()) {
+        final peer = request['from'] as String;
+        if (groups.values.any(
+          (g) => directPeer(g) == peer && deviceInChat(g),
+        )) {
+          continue;
+        }
+        if (_awaitingPeer(peer) && account.address.compareTo(peer) > 0) {
+          continue;
+        }
+        try {
+          await addFriend(request['code'] as String);
+        } catch (_) {
+          // Keep the request for the next sync instead of losing it.
+        }
+      }
+    } finally {
+      _autoAccepting = false;
+    }
   }
 
   Future<void> publishProfile(String name, String username) async {
@@ -999,6 +1110,34 @@ class Messenger {
     if (bytes != null && (bytes.isEmpty || bytes.length > maxMedia)) {
       throw const FormatException('Choose a file between 1 byte and 16 MiB');
     }
+    if (group['bot'] == true) {
+      if (kind != 'text' || bytes != null) {
+        throw const FormatException('Bots accept text messages only');
+      }
+      final event = intent?['event'] ?? hex(randomBytes(16));
+      final content = <String, dynamic>{
+        'chat': group['chat'],
+        'gid': group['gid'],
+        'type': 'botText',
+        'bot': true,
+        'body': body,
+        'event': event,
+        'device': state['device'],
+        'target': ?target,
+        'sentAt':
+            intent?['sentAt'] ?? DateTime.now().toUtc().millisecondsSinceEpoch,
+      };
+      final txs = await envelopes(content, group['members']);
+      await enqueue(txs);
+      final own = txs.firstWhere((tx) => tx[4] == inbox(account.address));
+      _local[id(own)] = {
+        ...content,
+        'issuer': state['device'],
+        'from': account.address,
+      };
+      _publishedIntents.add(event);
+      return;
+    }
     final gid = unhex(group['gid']);
     if ((state['rejoin'] as Map?)?.containsKey(group['gid']) == true) {
       throw StateError('Create a new invitation after the membership rollback');
@@ -1079,6 +1218,10 @@ class Messenger {
   }
 
   Future<void> _processLive(Json event) async {
+    if (event['type'] == 'botText' ||
+        (event['type'] == 'group' && event['bot'] == true)) {
+      return;
+    }
     final gid = unhex(event['gid']);
     final present = (await engine.groupIds()).any(
       (g) => hex(g) == event['gid'],
@@ -1137,6 +1280,7 @@ class Messenger {
           card['device'] == event['issuer'];
     }
     if (event['type'] != 'group' || event['direct'] != true) return true;
+    if (event['bot'] == true) return true;
     final code = event['friendCode'];
     if (code is! String) return false;
     final guest = (await contact(invitationFromCode(code)))['account'];
@@ -1179,7 +1323,8 @@ class Messenger {
     }
     if (e['type'] == 'group') {
       final members = e['members'];
-      return e['from'] == e['owner'] &&
+      return (e['bot'] == null || e['bot'] is bool) &&
+          e['from'] == e['owner'] &&
           e['chat'] == id([e['owner'], e['gid']]) &&
           e['name'] is String &&
           e['name'].length <= 120 &&
@@ -1193,6 +1338,16 @@ class Messenger {
                 key(m['archive']) &&
                 key(m['device']),
           );
+    }
+    if (e['type'] == 'botText') {
+      return e['bot'] == true &&
+          e['device'] == e['issuer'] &&
+          e['event'] is String &&
+          e['event'].length <= 128 &&
+          e['body'] is String &&
+          e['body'].length <= 4096 &&
+          (e['target'] == null || e['target'] is String) &&
+          (e['sentAt'] == null || e['sentAt'] is int);
     }
     if (![
           'text',
@@ -1361,6 +1516,7 @@ class Messenger {
       }
     }
     applyPreferences();
+    await _autoAcceptContacts();
     await _ensureContactKey();
     await save();
     await onSyncSaved?.call();

@@ -52,11 +52,15 @@ def signed(key, kind, topic, data):
 def profile_fields(data):
     require(len(data) <= 2048, "profile too large")
     fields = json.loads(base64.b64decode(data, validate=True).decode("utf-8"))
-    require(isinstance(fields, list) and len(fields) == 2, "invalid profile")
-    handle, name = fields
+    require(isinstance(fields, list) and len(fields) in (2, 4), "invalid profile")
+    handle, name = fields[:2]
+    bot = fields[2] if len(fields) == 4 else False
+    archive = fields[3] if len(fields) == 4 else ""
     require(isinstance(handle, str) and (handle == "" or HANDLE.fullmatch(handle)), "invalid username")
     require(isinstance(name, str) and 1 <= len(name) <= 80 and name == name.strip()
             and not re.search(r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ud800-\udfff]", name), "invalid display name")
+    require(type(bot) is bool, "invalid bot flag")
+    require(isinstance(archive, str) and (not bot or bool(HEX.fullmatch(archive))), "invalid bot archive")
     return handle, name
 
 

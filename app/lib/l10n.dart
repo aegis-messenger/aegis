@@ -489,4 +489,32 @@ const _russian = <String, String>{
   'unknown block': 'Неизвестный блок',
   'unknown route': 'Неизвестный маршрут',
   'unknown transaction': 'Неизвестная транзакция',
+  'Name or @username': 'Имя или @юзернейм',
+  'Invitations for a group': 'Приглашения для группы',
+  'A direct chat only needs an @username. Paste invitations to create a group, or leave both fields empty for personal notes.':
+      'Для личного чата достаточно @юзернейма. Вставьте приглашения, чтобы создать группу, или оставьте оба поля пустыми для личных заметок.',
+  'Invalid chat file': 'Некорректный файл чатов',
+  'Could not read the chat file': 'Не удалось прочитать файл чатов',
+  'This chat file belongs to another account':
+      'Этот файл чатов принадлежит другому аккаунту',
+  'Bots': 'Боты',
+  'Bot': 'Бот',
+  'Bot token': 'Токен бота',
+  'Create bot': 'Создать бота',
+  'Bot name': 'Имя бота',
+  'Choose a username for the bot': 'Выберите юзернейм для бота',
+  'This account is not a bot': 'Этот аккаунт не является ботом',
+  'This bot has no archive key': 'У бота нет ключа архива',
+  'Bots accept text messages only': 'Боты принимают только текстовые сообщения',
+  'Invalid bot archive key': 'Неверный ключ архива бота',
+  'Create a bot, copy its token, and run the Aegis Bot library on your own server. Bots chat without invitations.':
+      'Создайте бота, скопируйте токен и запустите библиотеку Aegis Bot на своём сервере. Боты общаются без приглашений.',
+  'Anyone with this token can run the bot. Keep it private.':
+      'Любой с этим токеном может запустить бота. Храните его в тайне.',
+  'Export chats': 'Экспорт чатов',
+  'Import chats': 'Импорт чатов',
+  'Chats exported': 'Чаты экспортированы',
+  'Open this file on the new Aegis build with Import chats.':
+      'Откройте этот файл в новой сборке Aegis через «Импорт чатов».',
+  'Open bot chat': 'Открыть чат с ботом',
 };

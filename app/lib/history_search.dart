@@ -17,7 +17,8 @@ class HistorySearch extends StatefulWidget {
 class _HistorySearchState extends State<HistorySearch> {
   late final items = [
     for (final e in widget.entries)
-      if (e.message['type'] == 'text') (e, fold(e.message['body'])),
+      if (e.message['type'] == 'text' || e.message['type'] == 'botText')
+        (e, fold(e.message['body'])),
   ];
   String query = '';
   @override

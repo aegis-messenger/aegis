@@ -334,6 +334,7 @@ class AccountSection extends StatelessWidget {
           ),
           if (assetName(clientVersion) != null)
             tile(Icons.system_update, context.tr('Updates'), 'updates'),
+          tile(Icons.swap_horiz, context.tr('Export chats'), 'exportChats'),
           tile(Icons.block, context.tr('Block contact'), 'block'),
           if (Platform.isAndroid)
             tile(Icons.restore, context.tr('Recovery connection'), 'bootstrap')
@@ -360,6 +361,7 @@ class AccountSection extends StatelessWidget {
         content.addAll([
           tile(Icons.qr_code, context.tr('My QR code'), 'myQr'),
           tile(Icons.edit_outlined, context.tr('Name and @username'), 'rename'),
+          tile(Icons.smart_toy_outlined, context.tr('Bots'), 'bots'),
           tile(Icons.person_add_alt, context.tr('Device invitation'), 'invite'),
           tile(Icons.key_outlined, context.tr('Recovery phrase'), 'recovery'),
         ]);
@@ -390,7 +392,6 @@ class AccountSection extends StatelessWidget {
           ),
           tile(Icons.qr_code, context.tr('My QR code'), 'myQr'),
           tile(Icons.search, context.tr('Find by @username'), 'lookup'),
-          tile(Icons.person_add_alt, context.tr('My invitation'), 'invite'),
         ]);
         for (final request in m.contactRequests) {
           content.add(
