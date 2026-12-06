@@ -228,6 +228,7 @@ class _RestorePage extends State<RestorePage> {
           context.tr('Enter the words in order or open your saved text file.'),
         ),
         TextField(
+          key: const ValueKey('recovery-phrase'),
           maxLines: 5,
           enableSuggestions: false,
           autocorrect: false,
@@ -236,6 +237,7 @@ class _RestorePage extends State<RestorePage> {
         ),
         const SizedBox(height: 16),
         TextField(
+          key: const ValueKey('archive-node'),
           controller: node,
           keyboardType: TextInputType.url,
           enableSuggestions: false,

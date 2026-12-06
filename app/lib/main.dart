@@ -1722,6 +1722,7 @@ class _Shell extends State<Shell> {
                   ),
                   const SizedBox(height: 18),
                   TextField(
+                    key: const ValueKey('welcome-archive-node'),
                     controller: nodeInput,
                     keyboardType: TextInputType.url,
                     enableSuggestions: false,

@@ -74,14 +74,14 @@ void main() {
     });
     await t.pumpAndSettle();
     expect(picker.file.readAsStringSync(encoding: utf8), contains('24. art'));
-    String? restored;
+    RestoreResult? restored;
     await t.pumpWidget(
       MaterialApp(
         key: UniqueKey(),
         home: Builder(
           builder: (ctx) => TextButton(
             onPressed: () async {
-              restored = await Navigator.push<String>(
+              restored = await Navigator.push<RestoreResult>(
                 ctx,
                 MaterialPageRoute(builder: (_) => const RestorePage()),
               );
@@ -93,6 +93,10 @@ void main() {
     );
     await t.tap(find.text('Open'));
     await t.pumpAndSettle();
+    await t.enterText(
+      find.byKey(const ValueKey('archive-node')),
+      'node.example:8787',
+    );
     await t.runAsync(() async {
       await t.tap(find.text('Open phrase file'));
       for (var i = 0; i < 100 && restored == null; i++) {
@@ -100,6 +104,7 @@ void main() {
       }
     });
     await t.pumpAndSettle();
-    expect(restored, phrase);
+    expect(restored?.words, phrase);
+    expect(restored?.node, 'http://node.example:8787');
   });
 }
