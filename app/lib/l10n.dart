@@ -28,8 +28,9 @@ extension AegisTranslations on BuildContext {
 }
 
 const _russian = <String, String>{
-  'Manual HTTP node. The connection to this node uses no TLS.': 'Ручное подключение по HTTP. Соединение с узлом работает без TLS.',
-  "Answered on another device":"Принято на другом устройстве",
+  'Manual HTTP node. The connection to this node uses no TLS.':
+      'Ручное подключение по HTTP. Соединение с узлом работает без TLS.',
+  "Answered on another device": "Принято на другом устройстве",
   "Call": "Позвонить",
   "Voice call": "Аудиозвонок",
   "Video call": "Видеозвонок",
@@ -59,6 +60,10 @@ const _russian = <String, String>{
   "History restored": "История восстановлена",
   "Archive unavailable": "Архив недоступен",
   "Recovery phrase verified": "Фраза восстановления проверена",
+  "Archive node (optional)": "Узел архива (необязательно)",
+  "Leave empty to use the default node.":
+      "Оставьте пустым, чтобы использовать узел по умолчанию.",
+  "Check the node address": "Проверьте адрес узла",
   "Chats found: {n}": "Чатов найдено · {n}",
   "Open chats": "Открыть чаты",
   "Try again": "Повторить",
@@ -491,8 +496,7 @@ const _russian = <String, String>{
   'unknown transaction': 'Неизвестная транзакция',
   'Name or @username': 'Имя или @юзернейм',
   'Invitations for a group': 'Приглашения для группы',
-  'A direct chat only needs an @username. Paste invitations to create a group, or leave both fields empty for personal notes.':
-      'Для личного чата достаточно @юзернейма. Вставьте приглашения, чтобы создать группу, или оставьте оба поля пустыми для личных заметок.',
+  'A direct chat only needs an @username. Paste invitations to create a group, or leave both fields empty for personal notes.': 'Для личного чата достаточно @юзернейма. Вставьте приглашения, чтобы создать группу, или оставьте оба поля пустыми для личных заметок.',
   'Invalid chat file': 'Некорректный файл чатов',
   'Could not read the chat file': 'Не удалось прочитать файл чатов',
   'This chat file belongs to another account':
@@ -507,8 +511,7 @@ const _russian = <String, String>{
   'This bot has no archive key': 'У бота нет ключа архива',
   'Bots accept text messages only': 'Боты принимают только текстовые сообщения',
   'Invalid bot archive key': 'Неверный ключ архива бота',
-  'Create a bot, copy its token, and run the Aegis Bot library on your own server. Bots chat without invitations.':
-      'Создайте бота, скопируйте токен и запустите библиотеку Aegis Bot на своём сервере. Боты общаются без приглашений.',
+  'Create a bot, copy its token, and run the Aegis Bot library on your own server. Bots chat without invitations.': 'Создайте бота, скопируйте токен и запустите библиотеку Aegis Bot на своём сервере. Боты общаются без приглашений.',
   'Anyone with this token can run the bot. Keep it private.':
       'Любой с этим токеном может запустить бота. Храните его в тайне.',
   'Export chats': 'Экспорт чатов',

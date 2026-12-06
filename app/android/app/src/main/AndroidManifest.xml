@@ -15,7 +15,7 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
-        android:label="Aegis 0.4"
+        android:label="Aegis"
         android:name=".AegisApplication"
         android:icon="@mipmap/ic_launcher">
         <service android:name=".CallCaptureService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="microphone|camera"/>

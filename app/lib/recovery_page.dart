@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'input_page.dart';
 import 'l10n.dart';
+import 'account_data.dart';
 import 'recovery_data.dart';
 
 class RecoveryPage extends StatefulWidget {
@@ -159,8 +160,15 @@ class _RecoveryPage extends State<RecoveryPage> {
   );
 }
 
+class RestoreResult {
+  final String words;
+  final String? node;
+  const RestoreResult(this.words, this.node);
+}
+
 class RestorePage extends StatefulWidget {
-  const RestorePage({super.key});
+  final String initialNode;
+  const RestorePage({super.key, this.initialNode = ''});
   @override
   State<RestorePage> createState() => _RestorePage();
 }
@@ -169,9 +177,18 @@ class _RestorePage extends State<RestorePage> {
   String input = '';
   String? error;
   bool reading = false;
+  late final node = TextEditingController(text: widget.initialNode);
+
+  @override
+  void dispose() {
+    node.dispose();
+    super.dispose();
+  }
+
   void restore(String value) {
     try {
-      Navigator.pop(context, parseRecoveryWords(value));
+      final words = parseRecoveryWords(value);
+      Navigator.pop(context, RestoreResult(words, normalizeNode(node.text)));
     } on FormatException catch (e) {
       setState(() => error = e.message);
     }
@@ -216,6 +233,19 @@ class _RestorePage extends State<RestorePage> {
           autocorrect: false,
           onChanged: (v) => input = v,
           decoration: InputDecoration(labelText: context.tr('Recovery phrase')),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: node,
+          keyboardType: TextInputType.url,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: context.tr('Archive node (optional)'),
+            hintText: 'http://127.0.0.1:8787',
+            helperText: context.tr('Leave empty to use the default node.'),
+            prefixIcon: const Icon(Icons.dns_outlined),
+          ),
         ),
         if (error != null) Text(context.tr(error!)),
       ],

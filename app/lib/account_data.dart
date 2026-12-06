@@ -48,11 +48,7 @@ class PublicProfile {
   }
   String encode() => base64Encode(
     utf8.encode(
-      jsonEncode(
-        bot
-            ? [username, name, true, archive]
-            : [username, name],
-      ),
+      jsonEncode(bot ? [username, name, true, archive] : [username, name]),
     ),
   );
   factory PublicProfile.decode(String data) {
@@ -111,6 +107,37 @@ bool validRoute(dynamic value) {
         u.host.isNotEmpty &&
         u.userInfo.isEmpty;
   });
+}
+
+/// Normalizes a manually entered archive node and rejects non-origin URLs.
+String? normalizeNode(String raw) {
+  final value = raw.trim();
+  if (value.isEmpty) return null;
+  final candidate = value.contains('://') ? value : 'http://$value';
+  final uri = Uri.tryParse(candidate);
+  if (uri == null ||
+      !['http', 'https', 'ws', 'wss'].contains(uri.scheme) ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      !['', '/'].contains(uri.path) ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      (uri.hasPort && (uri.port < 1 || uri.port > 65535))) {
+    throw const FormatException('Check the node address');
+  }
+  final node = Uri(
+    scheme: uri.scheme,
+    host: uri.host,
+    port: uri.hasPort ? uri.port : null,
+  ).toString();
+  if (!validRoute({
+    'peers': [node],
+    'tor': 0,
+    'bridge': '',
+  })) {
+    throw const FormatException('Check the node address');
+  }
+  return node;
 }
 
 const customizationDefaults = <String, dynamic>{

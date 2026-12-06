@@ -22,10 +22,11 @@ class DeliverySession {
     String phrase, {
     String language = 'en',
     String theme = 'system',
+    String? node,
   }) {
     if (_identity == phrase && _loading != null) return _loading!;
     _identity = phrase;
-    return _loading = _load(phrase, language, theme).onError((
+    return _loading = _load(phrase, language, theme, node).onError((
       Object error,
       StackTrace stack,
     ) {
@@ -38,6 +39,7 @@ class DeliverySession {
     String phrase,
     String language,
     String theme,
+    String? node,
   ) async {
     await Openmls.init();
     final account = await Account.restore(phrase);
@@ -48,16 +50,15 @@ class DeliverySession {
       await vault.write(key: key, value: secret);
     }
     final home = await getApplicationSupportDirectory();
+    final defaultNode =
+        node ??
+        Platform.environment['AEGIS_NODE_URL'] ??
+        (Platform.isAndroid ? 'http://10.0.2.2:8787' : 'http://127.0.0.1:8787');
     final m = await Messenger.load(
       phrase,
       Directory('${home.path}/${account.address}'),
       base64Decode(secret),
-      [
-        Platform.environment['AEGIS_NODE_URL'] ??
-            (Platform.isAndroid
-                ? 'http://10.0.2.2:8787'
-                : 'http://127.0.0.1:8787'),
-      ],
+      [defaultNode],
       localLanguage: await vault.read(key: 'aegis.language') ?? language,
       localTheme: await vault.read(key: 'aegis.appearance') ?? theme,
     );

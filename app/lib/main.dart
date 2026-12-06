@@ -202,6 +202,7 @@ class _Shell extends State<Shell> {
   }
 
   final bridge = DesktopBridge();
+  final nodeInput = TextEditingController();
   Messenger? model;
   Timer? timer, directoryTimer;
   bool busy = true, recording = false;
@@ -417,13 +418,15 @@ class _Shell extends State<Shell> {
     }
   }
 
-  Future<void> _login(String words) async {
+  Future<void> _login(String words, {String? node}) async {
     model = await DeliverySession.open(
       words,
       language: widget.language,
       theme: widget.mode.name,
+      node: node,
     );
     await vault.write(key: 'aegis.phrase', value: words);
+    if (node != null) await _applyNode(model!, node);
     await applyAppearanceAndRoute();
     directoryTimer?.cancel();
     final active = model!;
@@ -449,6 +452,21 @@ class _Shell extends State<Shell> {
         unawaited(checkUpdate(active, automatic: true));
       }
     });
+  }
+
+  Future<void> _applyNode(Messenger m, String node) async {
+    final route = <String, dynamic>{
+      'peers': [node],
+      'tor': m.net.torPort,
+      'bridge': m.state['bridge'] is String ? m.state['bridge'] : '',
+    };
+    if (!validRoute(route)) {
+      throw const FormatException('Check the node address');
+    }
+    m.net.primary = null;
+    if (jsonEncode(route) == jsonEncode(m.route)) return;
+    m.net.peers = [node];
+    await m.updatePreferences({'route': route});
   }
 
   void callChanged() {
@@ -506,6 +524,7 @@ class _Shell extends State<Shell> {
     unawaited(stopVoice());
     focus.dispose();
     draft.dispose();
+    nodeInput.dispose();
     unawaited(sampling?.cancel());
     unawaited(_recorder?.dispose());
     super.dispose();
@@ -568,15 +587,18 @@ class _Shell extends State<Shell> {
 
   Future<void> enter(bool create) async {
     if (create) {
+      final node = normalizeNode(nodeInput.text);
       final words = newPhrase();
       final confirmed = await openPage<bool>(
         (_) => RecoveryPage(words, registration: true),
       );
-      if (confirmed == true) await _login(words);
+      if (confirmed == true) await _login(words, node: node);
     } else {
-      final words = await openPage<String>((_) => const RestorePage());
-      if (words != null) {
-        await _login(words);
+      final result = await openPage<RestoreResult>(
+        (_) => RestorePage(initialNode: nodeInput.text),
+      );
+      if (result != null) {
+        await _login(result.words, node: result.node);
         if (mounted) {
           await openPage<void>(
             (_) => ArchiveRestorePage(
@@ -958,8 +980,11 @@ class _Shell extends State<Shell> {
   }
 
   Future<void> importChats() async {
-    final words = await openPage<String>((_) => const RestorePage());
-    if (words == null) return;
+    final result = await openPage<RestoreResult>(
+      (_) => RestorePage(initialNode: nodeInput.text),
+    );
+    if (result == null) return;
+    final words = result.words;
     final file = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['aegis'],
@@ -987,7 +1012,7 @@ class _Shell extends State<Shell> {
     for (final entry in transfer.secrets.entries) {
       await vault.write(key: entry.key, value: entry.value);
     }
-    await _login(words);
+    await _login(words, node: result.node);
   }
 
   List<StickerChoice> savedStickers(Messenger m) {
@@ -1695,7 +1720,22 @@ class _Shell extends State<Shell> {
                     ),
                     textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 26),
+                  const SizedBox(height: 18),
+                  TextField(
+                    controller: nodeInput,
+                    keyboardType: TextInputType.url,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    decoration: InputDecoration(
+                      labelText: context.tr('Archive node (optional)'),
+                      hintText: 'http://127.0.0.1:8787',
+                      helperText: context.tr(
+                        'Leave empty to use the default node.',
+                      ),
+                      prefixIcon: const Icon(Icons.dns_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
                   FilledButton(
                     onPressed: busy ? null : () => run(() => enter(true)),
                     child: Text(context.tr('Create account')),
