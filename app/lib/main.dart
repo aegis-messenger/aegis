@@ -14,7 +14,6 @@ import 'app_lock.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -876,6 +875,7 @@ class _Shell extends State<Shell> {
       if (action.startsWith('token:')) {
         final phrase = await vault.read(key: 'aegis.bot.$address');
         if (phrase != null) {
+          if (!mounted) return;
           await display(
             context.tr('Bot token'),
             '${botToken(phrase)}\n\n${context.tr('Anyone with this token can run the bot. Keep it private.')}',
@@ -934,11 +934,13 @@ class _Shell extends State<Shell> {
     final m = model!;
     await m.sync();
     final secrets = <String, String>{};
-    for (final address in (m.state['bots'] as List? ?? const []).cast<String>()) {
+    for (final address
+        in (m.state['bots'] as List? ?? const []).cast<String>()) {
       final token = await vault.read(key: 'aegis.bot.$address');
       if (token != null) secrets['aegis.bot.$address'] = token;
     }
     final wire = await m.exportTransfer(secrets: secrets);
+    if (!mounted) return;
     final path = await FilePicker.platform.saveFile(
       dialogTitle: context.tr('Export chats'),
       fileName: 'aegis-chats.aegis',
@@ -965,7 +967,8 @@ class _Shell extends State<Shell> {
     );
     if (file == null) return;
     final path = file.files.single.path;
-    final bytes = file.files.single.bytes ??
+    final bytes =
+        file.files.single.bytes ??
         (path == null ? null : await File(path).readAsBytes());
     if (bytes == null) {
       throw const FormatException('Could not read the chat file');
@@ -1235,7 +1238,9 @@ class _Shell extends State<Shell> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text(ctx.tr(profile.bot ? 'Open bot chat' : 'Add contact')),
+                child: Text(
+                  ctx.tr(profile.bot ? 'Open bot chat' : 'Add contact'),
+                ),
               ),
             ],
           ),
@@ -1922,9 +1927,7 @@ class _Shell extends State<Shell> {
                     value: 'folder',
                     child: Text(context.tr('Move to folder')),
                   ),
-                  if (!bot &&
-                      writable &&
-                      g['owner'] == m.account.address) ...[
+                  if (!bot && writable && g['owner'] == m.account.address) ...[
                     PopupMenuItem(
                       value: 'add',
                       child: Text(context.tr('Add device')),

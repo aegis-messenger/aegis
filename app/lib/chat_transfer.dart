@@ -103,8 +103,9 @@ Future<ChatTransfer> decodeChatTransfer(Account account, String wire) async {
       throw const FormatException('Invalid chat file');
     }
     final bytes = base64Decode(value);
-    if (bytes.length > _maxFile)
+    if (bytes.length > _maxFile) {
       throw const FormatException('Invalid chat file');
+    }
     files[name] = bytes;
   }
   if (!files.containsKey('client.box') || !files.containsKey('groups.db')) {
